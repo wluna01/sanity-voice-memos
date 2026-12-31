@@ -16,6 +16,7 @@ const LABELS = {
   city: 'city',
   country: 'country',
   coordinates: 'coordinates',
+  cover: 'cover',
 }
 type Field = keyof typeof LABELS
 const FIELDS = Object.keys(LABELS) as Field[]
@@ -231,6 +232,10 @@ export const labelsFor = (values: object, source: string) =>
 export const labelsIn = (labels: string[], values: object) =>
   labels.filter((label) => FIELDS.some((field) => field in values && label.startsWith(`${LABELS[field]} (`)))
 
+/** Only books and shows have a source of covers whose terms allow keeping a copy. */
+export const hasCovers = ({madeBy, sittings}: KnownCategory) =>
+  madeBy === 'author' || (madeBy === 'creator' && sittings === 'episodes')
+
 /** What is still empty after every source has been tried, in words. */
 export function stillOpen(doc: Doc, categories: KnownCategory[]): string[] {
   const asked = wanted(doc, categories)
@@ -246,8 +251,11 @@ export function stillOpen(doc: Doc, categories: KnownCategory[]): string[] {
     typicalMinutes: 'typicalMinutes',
     place: 'location',
   }
-  return asked.map((question) =>
+  const open: string[] = asked.map((question) =>
     // Asked for with a year present, it is only the rest of the date that is missing.
     question === 'released' && !isEmpty(doc.year) ? 'full release date' : LABELS[fields[question]],
   )
+  const category = categoryOf(doc, categories)
+  if (category && hasCovers(category) && isEmpty(doc.cover)) open.push(LABELS.cover)
+  return open
 }
