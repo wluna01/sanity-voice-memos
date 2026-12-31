@@ -54,7 +54,8 @@ export function resolvePerson(mentioned: MentionedPerson, people: KnownPerson[])
   if (match && !couldBe.some((person) => person !== match)) {
     let reason: string | null = null
     // "My girlfriend" needs no check when that is how the known person is described.
-    const byRelationship = containsPhrase(match.context ?? '', mentioned.heardAs.replace(/^(my|our)\s+/i, ''))
+    const [, relationship] = /^(?:my|our)\s+(.+)/i.exec(mentioned.heardAs) ?? []
+    const byRelationship = !!relationship && containsPhrase(match.context ?? '', relationship)
     if (!sameName.includes(match) && !byRelationship) reason = `Took "${mentioned.heardAs}" to be ${described(match)}.`
     else if (sameName.includes(match) && sameName.length > 1) {
       const others = sameName.filter((person) => person !== match).map(described)

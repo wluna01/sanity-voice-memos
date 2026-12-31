@@ -10,7 +10,7 @@ export const session = defineType({
   fields: [
     defineField({
       name: 'reviewReasons',
-      title: 'Check before publishing',
+      title: 'Still uncertain',
       type: 'array',
       of: [defineArrayMember({type: 'string'})],
       description: 'Cleared when you publish.',

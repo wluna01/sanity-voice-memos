@@ -1,8 +1,20 @@
 import type {SanityClient} from '@sanity/client'
-import {buildPlan, titleFrom} from './build'
+import {buildPlan, titleFrom, type Transcript} from './build'
 import {parseEntries, parsePeople} from './parse'
 import {describeCategories} from './categories'
 import {collapse} from './documents'
+import {
+  basisOf,
+  describeAnswers,
+  findingsFrom,
+  keepAnswers,
+  loadReading,
+  parseFindings,
+  saveReading,
+  settledBy,
+  withoutRejected,
+  type Finding,
+} from './findings'
 import {addDetails, ask, isConflict} from './lookup'
 import {describePeople} from './people'
 import {EXTRACT} from './prompts'
@@ -23,18 +35,45 @@ interface TranscriptDoc {
   text?: string
   recordedOn?: string
   status?: string
+  findings?: unknown
+  reading?: string
 }
 
+/** The AI's answer about a memo, given what you have already checked. */
+async function readMemo(client: SanityClient, memo: Transcript, existing: Existing, findings: Finding[]) {
+  const weekday = new Date(`${memo.recordedOn}T00:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    timeZone: 'UTC',
+  })
+  return ask(client, EXTRACT, {
+    recordedOn: `${weekday} ${memo.recordedOn}`,
+    categories: describeCategories(collapse(existing.categories)),
+    people: describePeople(collapse(existing.people)) || '(none)',
+    checked: describeAnswers(findings),
+    transcript: memo.text,
+  })
+}
+
+/**
+ * Works in two steps. "read" lists what the AI understood on the transcript and creates nothing. "ready"
+ * creates the entries from that list, once you have checked it.
+ */
 export async function processTranscript(client: SanityClient, id: string): Promise<void> {
   const doc = await client.fetch<TranscriptDoc | null>(
-    '*[_id == $id][0]{_id, _rev, text, recordedOn, status}',
+    '*[_id == $id][0]{_id, _rev, text, recordedOn, status, findings, reading}',
     {id},
   )
-  if (doc?.status !== 'ready') return
+  if (doc?.status !== 'read' && doc?.status !== 'ready') return
+  const reading = doc.status === 'read'
 
   // Claim the transcript. If another run got there first the revision has changed, and this one stops.
   try {
-    await client.patch(id).ifRevisionId(doc._rev).set({status: 'processing'}).unset(['error']).commit()
+    await client
+      .patch(id)
+      .ifRevisionId(doc._rev)
+      .set({status: reading ? 'reading' : 'processing'})
+      .unset(['error'])
+      .commit()
   } catch (error) {
     if (isConflict(error)) return
     throw error
@@ -46,48 +85,73 @@ export async function processTranscript(client: SanityClient, id: string): Promi
     if (!recordedOn) throw new Error('Set the recording date first.')
 
     const existing = await client.fetch<Existing>(EXISTING)
-    const categories = collapse(existing.categories)
-    if (!categories.length) {
+    if (!existing.categories.length) {
       throw new Error('There are no categories yet. Run "npm run categories" in the studio folder first.')
     }
-    const weekday = new Date(`${recordedOn}T00:00:00Z`).toLocaleDateString('en-US', {
-      weekday: 'long',
-      timeZone: 'UTC',
-    })
-    const answer = await ask(client, EXTRACT, {
-      recordedOn: `${weekday} ${recordedOn}`,
-      categories: describeCategories(categories),
-      people: describePeople(collapse(existing.people)) || '(none)',
-      transcript: text,
-    })
-    const entries = parseEntries(answer)
-
-    const plan = buildPlan({
-      transcript: {_id: id, text, recordedOn},
-      entries,
-      mentioned: parsePeople(answer),
-      existing,
-      now: new Date().toISOString(),
-    })
-
-    const docs = await addDetails(client, plan, entries, existing)
-
-    const transaction = client.transaction()
-    for (const planned of docs) transaction.createIfNotExists(planned)
-    const title = titleFrom(entries)
-    transaction.patch(id, (patch) =>
-      // A title written by hand is kept.
-      (title ? patch.setIfMissing({title}) : patch).set({
-        status: 'done',
-        processedAt: new Date().toISOString(),
-        entries: plan.sessionIds.map((_ref) => ({_key: _ref, _type: 'reference', _ref, _weak: true})),
-      }),
-    )
-    await transaction.commit()
-    console.log(`Created ${docs.length} drafts for ${plan.sessionIds.length} entries.`)
+    const memo = {_id: id, text, recordedOn}
+    const findings = parseFindings(doc.findings)
+    await (reading ? listFindings : createEntries)(client, memo, existing, findings, doc.reading)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error(message)
-    await client.patch(id).set({status: 'error', error: message}).commit()
+    await client
+      .patch(id)
+      .set({status: reading ? 'readError' : 'error', error: message})
+      .commit()
   }
+}
+
+async function listFindings(client: SanityClient, memo: Transcript, existing: Existing, before: Finding[]) {
+  const answer = await readMemo(client, memo, existing, before)
+  const found = findingsFrom(parseEntries(answer), parsePeople(answer), existing)
+  if (!found.length) throw new Error('Nothing to record was found in this transcript.')
+  const findings = keepAnswers(found, before)
+  await client
+    .patch(memo._id)
+    .set({
+      status: 'check',
+      findings,
+      reading: saveReading(basisOf(memo.text, memo.recordedOn, findings), answer, existing),
+    })
+    .commit()
+  console.log(`Listed ${findings.length} things to check.`)
+}
+
+async function createEntries(
+  client: SanityClient,
+  memo: Transcript,
+  existing: Existing,
+  findings: Finding[],
+  saved: string | undefined,
+) {
+  // What you checked is what gets created. The AI only reads the memo again if you corrected something.
+  const basis = basisOf(memo.text, memo.recordedOn, findings)
+  const kept = loadReading(saved, basis, existing)
+  const answer = kept ?? (await readMemo(client, memo, existing, findings))
+  const {entries, mentioned} = withoutRejected(findings, parseEntries(answer), parsePeople(answer), existing)
+
+  const plan = buildPlan({
+    transcript: memo,
+    entries,
+    mentioned,
+    existing,
+    now: new Date().toISOString(),
+    settled: settledBy(findings, existing),
+  })
+  const docs = await addDetails(client, plan, entries, existing)
+
+  const transaction = client.transaction()
+  for (const planned of docs) transaction.createIfNotExists(planned)
+  const title = titleFrom(entries)
+  transaction.patch(memo._id, (patch) =>
+    // A title written by hand is kept.
+    (title ? patch.setIfMissing({title}) : patch).set({
+      status: 'done',
+      processedAt: new Date().toISOString(),
+      entries: plan.sessionIds.map((_ref) => ({_key: _ref, _type: 'reference', _ref, _weak: true})),
+      ...(!kept && {reading: saveReading(basis, answer, existing)}),
+    }),
+  )
+  await transaction.commit()
+  console.log(`Created ${docs.length} drafts for ${plan.sessionIds.length} entries.`)
 }
