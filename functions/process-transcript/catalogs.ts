@@ -7,7 +7,7 @@ import {sameText, withoutAccents} from './text'
  */
 const TIMEOUT = 8000
 
-async function getJson(url: string): Promise<unknown> {
+export async function getJson(url: string): Promise<unknown> {
   const response = await fetch(url, {
     headers: {'User-Agent': 'voice-memos-to-sanity/1.0 (personal life log, a few requests a day)'},
     signal: AbortSignal.timeout(TIMEOUT),
