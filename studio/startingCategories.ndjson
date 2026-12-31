@@ -12,5 +12,5 @@
 {"_id": "category-event", "_type": "category", "name": "Event", "sittings": "one"}
 {"_id": "category-restaurant", "_type": "category", "name": "Restaurant", "sittings": "one"}
 {"_id": "category-bar", "_type": "category", "name": "Bar", "sittings": "one"}
-{"_id": "category-gym", "_type": "category", "name": "Gym", "sittings": "one"}
+{"_id": "category-gym", "_type": "category", "name": "Gym", "sittings": "several"}
 {"_id": "category-store", "_type": "category", "name": "Store", "sittings": "one"}

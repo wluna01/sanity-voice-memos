@@ -43,7 +43,7 @@ export const media = defineType({
       title: 'Typical minutes to finish',
       type: 'number',
       description:
-        'The average time to read the whole book, finish the game or get through every episode.',
+        'The average time to read the whole book, finish the game or get through every episode. Leave empty for things that never finish, like the gym.',
       validation: (rule) => rule.integer().positive(),
       components: {field: showWhen(({sittings}) => sittings !== 'one')},
     }),
