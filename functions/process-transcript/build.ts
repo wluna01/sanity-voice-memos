@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {containsPhrase, normalize, sameText} from './text'
-import {TAKES_SEVERAL_SITTINGS, type Doc, type Existing, type Extracted} from './types'
+import {personKey, resolvePerson} from './people'
+import {TAKES_SEVERAL_SITTINGS, type Doc, type Existing, type Extracted, type MentionedPerson} from './types'
 
 const DRAFT = 'drafts.'
 export const baseId = (id: string) => (id.startsWith(DRAFT) ? id.slice(DRAFT.length) : id)
@@ -10,7 +11,7 @@ const makeId = (type: string, ...parts: (string | number | null)[]) =>
   `${type}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)}`
 
 /** One item per document, whether it exists as a draft, a published document or both. */
-function collapse<T extends {_id: string}>(docs: T[]): (T & {published: boolean})[] {
+export function collapse<T extends {_id: string}>(docs: T[]): (T & {published: boolean})[] {
   const byId = new Map<string, T & {published: boolean}>()
   for (const doc of docs) {
     const _id = baseId(doc._id)
@@ -25,9 +26,7 @@ function collapse<T extends {_id: string}>(docs: T[]): (T & {published: boolean}
 
 export function findMedia(existing: Existing, entry: Extracted) {
   if (!entry.type) return []
-  return collapse(existing.media).filter(
-    (doc) => doc.type === entry.type && sameText(doc.title, entry.title),
-  )
+  return collapse(existing.media).filter((doc) => doc.type === entry.type && sameText(doc.title, entry.title))
 }
 
 function isRealDate(date: string): boolean {
@@ -66,9 +65,10 @@ export interface Plan {
 export function buildPlan(options: {
   transcript: Transcript
   entries: Extracted[]
+  mentioned: MentionedPerson[]
   existing: Existing
 }): Plan {
-  const {transcript, entries, existing} = options
+  const {transcript, entries, mentioned, existing} = options
   const created = new Map<string, Doc>()
   const sessionIds: string[] = []
 
@@ -138,7 +138,11 @@ export function buildPlan(options: {
     // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
     const durationExpected =
       entry.progress === null && !(entry.type && TAKES_SEVERAL_SITTINGS.includes(entry.type))
-    if (durationExpected && !entry.minutes && !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)) {
+    if (
+      durationExpected &&
+      !entry.minutes &&
+      !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)
+    ) {
       reasons.push('No duration was mentioned.')
     }
 
@@ -155,11 +159,39 @@ export function buildPlan(options: {
       ...(real && space ? [{_key: `s${i}b`, _type: 'span', text: space, marks: []}] : []),
     ])
 
-    const peopleLinks = entry.people.map((name) =>
-      linkByName('person', people, (doc) => doc.name, name, {name}, reasons),
-    )
+    const peopleLinks = entry.people.flatMap((key) => {
+      const person = mentioned.find((candidate) => candidate.key === key)
+      if (!person) {
+        reasons.push('Someone who was there could not be identified.')
+        return []
+      }
+      const resolution = resolvePerson(person, people)
+      if (resolution.reason) reasons.push(resolution.reason)
+      if (resolution.kind === 'unclear') return []
+      if (resolution.kind === 'known') {
+        const known = people.find((doc) => doc._id === resolution.person._id)!
+        return [link('person', known._id, known.published)]
+      }
+      const {firstName, lastName, context} = person
+      const id = makeId('person', ...personKey(person))
+      created.set(id, {
+        _id: DRAFT + id,
+        _type: 'person',
+        firstName,
+        ...(lastName && {lastName}),
+        ...(context && {context}),
+      })
+      return [link('person', id, false)]
+    })
     const locationLink = entry.location
-      ? linkByName('location', locations, (doc) => doc.place, entry.location, {place: entry.location}, reasons)
+      ? linkByName(
+          'location',
+          locations,
+          (doc) => doc.place,
+          entry.location,
+          {place: entry.location},
+          reasons,
+        )
       : undefined
 
     const id = makeId('session', baseId(transcript._id), entry.type, normalize(entry.title), date)

@@ -1,4 +1,4 @@
-import {MEDIA_TYPES, PROGRESS, type Extracted, type MediaType} from './types'
+import {MEDIA_TYPES, PROGRESS, type Extracted, type MediaType, type MentionedPerson} from './types'
 
 type Raw = Record<string, unknown>
 
@@ -6,7 +6,10 @@ const isObject = (value: unknown): value is Raw =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
-const texts = (value: unknown) => list(value).map(text).filter((item) => item !== null)
+const texts = (value: unknown) =>
+  list(value)
+    .map(text)
+    .filter((item) => item !== null)
 const positive = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null
 
@@ -15,6 +18,25 @@ function items(response: unknown, key: string): Raw[] {
     throw new Error(`The AI's answer was not in the expected form (no "${key}" list).`)
   }
   return response[key].filter(isObject)
+}
+
+export function parsePeople(response: unknown): MentionedPerson[] {
+  return items(response, 'people').flatMap((raw) => {
+    const key = text(raw.key)
+    const firstName = text(raw.firstName)
+    if (!key || !firstName) return []
+    return [
+      {
+        key,
+        firstName,
+        lastName: text(raw.lastName),
+        heardAs: text(raw.heardAs) ?? firstName,
+        context: text(raw.context),
+        match: text(raw.match),
+        couldBe: texts(raw.couldBe),
+      },
+    ]
+  })
 }
 
 /** The AI's JSON is not guaranteed to follow the prompt, so every value is checked here. */

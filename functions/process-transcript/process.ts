@@ -1,12 +1,13 @@
 import type {SanityClient} from '@sanity/client'
-import {buildPlan, titleFrom} from './build'
-import {parseEntries} from './parse'
+import {buildPlan, collapse, titleFrom} from './build'
+import {parseEntries, parsePeople} from './parse'
+import {describePeople} from './people'
 import {EXTRACT} from './prompts'
 import type {Existing} from './types'
 
 const EXISTING = `{
   "media": *[_type == "media"]{_id, title, type, runtimeMinutes},
-  "people": *[_type == "person"]{_id, name},
+  "people": *[_type == "person"]{_id, firstName, lastName, context, otherSpellings},
   "locations": *[_type == "location"]{_id, place},
   "sessions": *[_type == "session"]{_id, title, date, "media": media._ref}
 }`
@@ -47,22 +48,21 @@ export async function processTranscript(client: SanityClient, id: string): Promi
     if (!recordedOn) throw new Error('Set the recording date first.')
 
     const existing = await client.fetch<Existing>(EXISTING)
-    const names = (values: (string | undefined)[]) => [...new Set(values.filter(Boolean))].join('\n') || '(none)'
     const weekday = new Date(`${recordedOn}T00:00:00Z`).toLocaleDateString('en-US', {
       weekday: 'long',
       timeZone: 'UTC',
     })
-    const entries = parseEntries(
-      await ask(client, EXTRACT, {
-        recordedOn: `${weekday} ${recordedOn}`,
-        people: names(existing.people.map((p) => p.name)),
-        transcript: text,
-      }),
-    )
+    const answer = await ask(client, EXTRACT, {
+      recordedOn: `${weekday} ${recordedOn}`,
+      people: describePeople(collapse(existing.people)) || '(none)',
+      transcript: text,
+    })
+    const entries = parseEntries(answer)
 
     const plan = buildPlan({
       transcript: {_id: id, text, recordedOn},
       entries,
+      mentioned: parsePeople(answer),
       existing,
     })
 

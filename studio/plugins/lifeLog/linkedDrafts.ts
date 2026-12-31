@@ -12,7 +12,7 @@ const REQUIRED: Record<string, string[]> = {
   media: ['title', 'type'],
   category: ['name', 'parentType'],
   creator: ['name'],
-  person: ['name'],
+  person: ['firstName'],
   location: ['place'],
 }
 

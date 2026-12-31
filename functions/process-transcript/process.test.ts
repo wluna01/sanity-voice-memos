@@ -1,9 +1,13 @@
-import {expect, test, vi} from 'vitest'
+import {describe, expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
-import {MEDIA_TYPES as STUDIO_TYPES, TAKES_SEVERAL_SITTINGS as STUDIO_SITTINGS} from '../../studio/plugins/lifeLog/mediaTypes'
+import {
+  MEDIA_TYPES as STUDIO_TYPES,
+  TAKES_SEVERAL_SITTINGS as STUDIO_SITTINGS,
+} from '../../studio/plugins/lifeLog/mediaTypes'
 import {collectDrafts, toPublished} from '../../studio/plugins/lifeLog/linkedDrafts'
 import {buildPlan, titleFrom} from './build'
-import {parseEntries} from './parse'
+import {parseEntries, parsePeople} from './parse'
+import {describePeople} from './people'
 import {processTranscript} from './process'
 import {containsPhrase} from './text'
 import {MEDIA_TYPES, TAKES_SEVERAL_SITTINGS, type Doc, type Existing} from './types'
@@ -21,7 +25,7 @@ const dune = {
   date: '2026-12-29',
   dateIsCertain: true,
   minutes: 166,
-  people: ['Sam'],
+  people: ['a'],
   thoughts: [
     {text: 'Loved it but found it long:', quote: false},
     {text: 'I kept checking my watch in the second hour', quote: true},
@@ -29,10 +33,30 @@ const dune = {
   ],
   doubts: [],
 }
-const sam = {_id: 'sam', name: 'Sam'}
+const sam = {_id: 'sam', firstName: 'Sam'}
+const someone = {
+  key: 'a',
+  heardAs: 'Sam',
+  firstName: 'Sam',
+  lastName: null,
+  context: null,
+  match: null,
+  couldBe: [],
+}
+const knownSam = {...someone, match: 'p1'}
 
-function plan(entry: object, existing: Existing = nothing) {
-  const result = buildPlan({transcript, entries: parseEntries({entries: [entry]}), existing})
+function plan(
+  entry: object,
+  existing: Existing = nothing,
+  who: object = existing.people.length ? knownSam : someone,
+) {
+  const answer = {people: [who], entries: [entry]}
+  const result = buildPlan({
+    transcript,
+    entries: parseEntries(answer),
+    mentioned: parsePeople(answer),
+    existing,
+  })
   const session = result.docs.find((doc) => doc._type === 'session')!
   return {...result, session, reasons: session.reviewReasons as string[]}
 }
@@ -80,17 +104,26 @@ test('problems are given as reasons', () => {
   expect(reasonsFor({dateIsCertain: false})).toEqual(['The date is a guess.'])
   expect(reasonsFor({minutes: null})).toEqual(['No duration was mentioned.'])
   expect(reasonsFor({titleAsHeard: 'June'})).toEqual(['The title was not found in the transcript.'])
-  expect(reasonsFor({people: ['Alex']})).toEqual(['"Alex" is a new person.'])
+  expect(reasonsFor({people: ['z']})).toEqual(['Someone who was there could not be identified.'])
   expect(reasonsFor({doubts: ['Not sure.']})).toEqual(['Not sure.'])
 })
 
 test('books need no duration, whatever their progress', () => {
-  const book = {...dune, title: 'Emma', type: 'book', minutes: null, titleAsHeard: 'Dune Part Two', people: []}
+  const book = {
+    ...dune,
+    title: 'Emma',
+    type: 'book',
+    minutes: null,
+    titleAsHeard: 'Dune Part Two',
+    people: [],
+  }
   const ongoing = plan({...book, progress: 'ongoing'})
   expect(ongoing.session.progress).toBe('ongoing')
   expect(ongoing.reasons).not.toContain('No duration was mentioned.')
   expect(plan({...book, progress: 'finished'}).reasons).not.toContain('No duration was mentioned.')
-  expect(plan({...dune, minutes: null, progress: 'mentioned'}).reasons).not.toContain('No duration was mentioned.')
+  expect(plan({...dune, minutes: null, progress: 'mentioned'}).reasons).not.toContain(
+    'No duration was mentioned.',
+  )
   expect(plan({...book, progress: 'paused'}).session).not.toHaveProperty('progress')
 })
 
@@ -102,12 +135,14 @@ test('a transcript is titled after what it covers', () => {
   const titled = (...entries: object[]) =>
     titleFrom(parseEntries({entries: entries.map((entry) => ({...dune, ...entry}))}))
   expect(titled({title: 'Emma'}, {title: 'Jaws', progress: 'mentioned'})).toBe('Emma')
-  expect(titled({title: 'A'}, {title: 'B'}, {title: 'C'}, {title: 'C'}, {title: 'D'})).toBe('A, B, C and 1 more')
+  expect(titled({title: 'A'}, {title: 'B'}, {title: 'C'}, {title: 'C'}, {title: 'D'})).toBe(
+    'A, B, C and 1 more',
+  )
   expect(titled()).toBeNull()
 })
 
 test('every prompt variable is supplied, and the privacy rule is included', async () => {
-  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {entries: []})
+  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {people: [], entries: []})
   await processTranscript(fake.client, 'drafts.memo1')
   const [request] = fake.prompt.mock.calls[0] as unknown as [
     {instruction: string; instructionParams: Record<string, string>},
@@ -115,6 +150,59 @@ test('every prompt variable is supplied, and the privacy rule is included', asyn
   const used = [...request.instruction.matchAll(/\$(\w+)/g)].map((match) => match[1])
   expect(used.sort()).toEqual(Object.keys(request.instructionParams).sort())
   expect(request.instruction).toContain('Ruminations about friends, family or partners')
+})
+
+describe('two people with the same name', () => {
+  const work = {_id: 'c1', firstName: 'Chris', lastName: 'Lee', context: 'from work'}
+  const pickleball = {_id: 'c2', firstName: 'Chris', context: 'from pickleball', otherSpellings: ['Kris']}
+  const both = {...nothing, people: [work, pickleball]}
+  const chris = {...someone, heardAs: 'Chris', firstName: 'Chris'}
+  const linked = (existing: Existing, who: object) => {
+    const {session, reasons, docs} = plan(dune, existing, who)
+    return {
+      ids: ((session.people ?? []) as {_ref: string}[]).map((ref) => ref._ref),
+      reasons,
+      added: docs.filter((doc) => doc._type === 'person'),
+    }
+  }
+
+  test('the AI is told what tells them apart', () => {
+    expect(describePeople(both.people)).toBe(
+      'p1: Chris Lee; known from: from work\np2: Chris; known from: from pickleball; also written: Kris',
+    )
+  })
+
+  test('a match on context is linked, and shown for checking', () => {
+    expect(linked(both, {...chris, match: 'p2'})).toEqual({
+      ids: ['c2'],
+      reasons: ['Took "Chris" to be Chris (from pickleball), not Chris Lee (from work).'],
+      added: [],
+    })
+  })
+
+  test('nobody is linked or added when it is unclear', () => {
+    const reason =
+      '"Chris" could be Chris Lee (from work) or Chris (from pickleball), or someone new. Add them under People.'
+    for (const who of [{...chris, couldBe: ['p1', 'p2']}, chris, {...chris, match: 'p1', couldBe: ['p2']}]) {
+      expect(linked(both, who)).toEqual({ids: [], reasons: [reason], added: []})
+    }
+  })
+
+  test('someone new with a known name is added separately when the context differs', () => {
+    const result = linked({...nothing, people: [work]}, {...chris, context: 'from pickleball'})
+    expect(result.added).toMatchObject([{firstName: 'Chris', context: 'from pickleball'}])
+    expect(result.reasons).toEqual([
+      'Chris (from pickleball) is a new person. You already have Chris Lee (from work).',
+    ])
+  })
+
+  test('a known spelling needs no check, and an unknown one does', () => {
+    const only = {...nothing, people: [pickleball]}
+    expect(linked(only, {...chris, heardAs: 'Kris', match: 'p1'}).reasons).toEqual([])
+    expect(linked(only, {...chris, heardAs: 'Crease', firstName: 'Crease', match: 'p1'}).reasons).toEqual([
+      'Took "Crease" to be Chris (from pickleball).',
+    ])
+  })
 })
 
 test('known activities are reused, and a repeat on the same date is flagged', () => {
@@ -137,6 +225,7 @@ test('running a transcript again leaves reviewed entries alone', () => {
   const second = buildPlan({
     transcript,
     entries: parseEntries({entries: [dune]}),
+    mentioned: parsePeople({people: [knownSam]}),
     existing: {...nothing, media: of('media'), people: of('person'), sessions: of('session')},
   })
   expect(second.docs).toEqual([])
@@ -183,7 +272,7 @@ function fakeClient(doc: object, answer: unknown) {
 }
 
 test('a ready transcript is claimed, read and marked done', async () => {
-  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {entries: [dune]})
+  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {people: [someone], entries: [dune]})
   await processTranscript(fake.client, 'drafts.memo1')
   expect(fake.statuses()).toEqual(['processing', 'done'])
   expect(fake.created.map((doc) => doc._type).sort()).toEqual(['media', 'person', 'session'])
