@@ -2,6 +2,7 @@ import {afterEach, expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
 import {findBook, findShow, personCredit} from './catalogs'
 import {onlyMissing, readDetails, wanted} from './details'
+import {MOST_BYTES, findCover} from './covers'
 import {fillDetails} from './lookup'
 import {processTranscript} from './process'
 import type {Doc, KnownCategory} from './types'
@@ -251,4 +252,32 @@ test('books and shows are looked up in their own catalogs, and two authors leave
 test('a surname keeps its particle', () => {
   expect(personCredit('Anna B. de la Example')).toMatchObject({firstName: 'Anna B.', lastName: 'de la Example'})
   expect(personCredit('Mononym')).toMatchObject({firstName: 'Mononym', lastName: null})
+})
+
+test('a cover is stored only if it is small and surely the right one', async () => {
+  const upload = vi.fn(async () => ({_id: 'image-1'}))
+  const client = {assets: {upload}} as unknown as SanityClient
+  const book = media('book')
+  const work = {role: 'author', episodes: false, makers: ['Zoë Example']}
+  const docs = [
+    {key: '/works/1', title: 'Emma', author_name: ['Someone Else'], cover_i: 1},
+    {key: '/works/2', title: 'Emma', author_name: ['Zoe Example'], cover_i: 2},
+  ]
+  const serve = (large: number, medium: number) =>
+    vi.fn(async (url: string) =>
+      url.includes('search.json')
+        ? Response.json({docs})
+        : new Response(new Uint8Array(url.includes('-L') ? large : medium), {headers: {'content-type': 'image/jpeg'}}),
+    )
+  const get = serve(MOST_BYTES + 1, 1000)
+  vi.stubGlobal('fetch', get)
+  expect(await findCover(client, book, work)).toMatchObject({cover: {asset: {_ref: 'image-1'}}, from: 'Open Library'})
+  expect(get.mock.calls.at(-1)![0]).toContain('/b/id/2-M.jpg')
+  expect(upload).toHaveBeenCalledTimes(1)
+
+  vi.stubGlobal('fetch', serve(MOST_BYTES + 1, MOST_BYTES + 1))
+  expect(await findCover(client, book, work)).toBeNull()
+  expect(await findCover(client, book, {...work, makers: []})).toBeNull()
+  expect(await findCover(client, media('film'), {...work, role: 'director'})).toBeNull()
+  expect(upload).toHaveBeenCalledTimes(1)
 })

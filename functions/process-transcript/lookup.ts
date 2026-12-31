@@ -1,9 +1,11 @@
 import type {SanityClient} from '@sanity/client'
 import {NO_DURATION, type Plan} from './build'
 import {findBook, findShow} from './catalogs'
+import {findCover} from './covers'
 import {
   categoryOf,
   describeItems,
+  hasCovers,
   isEmpty,
   labelsFor,
   labelsIn,
@@ -20,7 +22,7 @@ import {fullName} from './people'
 import type {Raw} from './parse'
 import {DETAILS} from './prompts'
 import {sameText} from './text'
-import type {Doc, Extracted} from './types'
+import type {Doc, Extracted, KnownCreator} from './types'
 import {findWork, type Work} from './wikidata'
 
 export const isConflict = (error: unknown) =>
@@ -100,6 +102,36 @@ interface LookedUp {
   created: Doc[]
 }
 
+/** Last, because the author or year found above is what makes sure of the right cover. */
+async function addCovers(
+  client: SanityClient,
+  targets: Target[],
+  known: Known,
+  created: Doc[],
+  results: LookedUp['results'],
+) {
+  let asked = 0
+  for (const {doc} of targets) {
+    const category = categoryOf(doc, known.categories)
+    if (doc._type !== 'media' || !category?.madeBy || !hasCovers(category) || !isEmpty(doc.cover)) continue
+    if (++asked > MOST_WORKS) break
+    try {
+      const found = await findCover(client, doc, {
+        role: category.madeBy.trim().toLowerCase(),
+        episodes: category.sittings === 'episodes',
+        makers: makersOf(doc, [...known.creators, ...(created as KnownCreator[])]),
+      })
+      if (!found) continue
+      const result = results.get(doc._id)!
+      result.values.cover = found.cover
+      result.filledIn.push(...labelsFor({cover: found.cover}, found.from))
+    } catch (error) {
+      // Nothing else depends on a cover.
+      console.error('Cover failed:', error instanceof Error ? error.message : error)
+    }
+  }
+}
+
 /** Works through the sources, asking each only for what is still empty. */
 async function lookUp(client: SanityClient, targets: Target[], known: Known): Promise<LookedUp> {
   const created = new Map<string, Doc>()
@@ -127,6 +159,8 @@ async function lookUp(client: SanityClient, targets: Target[], known: Known): Pr
       failed.push(name)
     }
   }
+
+  await addCovers(client, soFar(), known, [...created.values()], results)
 
   for (const {doc} of soFar()) {
     const open = stillOpen(doc, known.categories)
@@ -185,17 +219,20 @@ const KNOWN = `{
   "locations": *[_type == "location"]{_id, place, city}
 }`
 
+function makersOf(doc: Doc, creators: KnownCreator[]): string[] {
+  const linked = JSON.stringify(doc.credits ?? [])
+  return collapse(creators)
+    .filter(({_id}) => linked.includes(`"${_id}"`))
+    .flatMap((creator) => (creator.kind === 'group' ? creator.name : fullName(creator)) || [])
+}
+
 /** Who made it and where it is, to help recognize an activity. */
 function cluesIn(doc: Doc, known: Known): string[] {
-  const linked = JSON.stringify([doc.credits, doc.location])
-  const creators = known.creators.map((creator) => ({
-    _id: creator._id,
-    clue: creator.kind === 'group' ? creator.name : fullName(creator),
-  }))
-  const places = known.locations.map(({_id, place, city}) => ({_id, clue: [place, city].filter(Boolean).join(', ')}))
-  return collapse([...creators, ...places]).flatMap(({_id, clue}) =>
-    clue && linked.includes(`"${_id}"`) ? [clue] : [],
-  )
+  const place = JSON.stringify(doc.location ?? null)
+  const places = collapse(known.locations)
+    .filter(({_id}) => place.includes(`"${_id}"`))
+    .flatMap(({place: name, city}) => [name, city].filter(Boolean).join(', ') || [])
+  return [...makersOf(doc, known.creators), ...places]
 }
 
 /** Answers the Fill in details button on an activity or place. Only empty fields are filled. */
