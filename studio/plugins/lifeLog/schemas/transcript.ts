@@ -1,5 +1,12 @@
 import {DocumentTextIcon} from '@sanity/icons/DocumentText'
-import {defineField, defineType} from 'sanity'
+import {defineArrayMember, defineField, defineType} from 'sanity'
+
+const STATUS_LABELS: Record<string, string> = {
+  ready: 'Creating entries…',
+  processing: 'Creating entries…',
+  done: 'Entries created',
+  error: 'Failed',
+}
 
 const shortDate = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -19,7 +26,8 @@ export const transcript = defineType({
     defineField({
       name: 'title',
       type: 'string',
-      description: 'Optional. Without one, the recording date is shown.',
+      description:
+        'Optional. Filled in from the entries once they are created, unless you write your own.',
     }),
     defineField({
       name: 'recordedOn',
@@ -36,15 +44,41 @@ export const transcript = defineType({
       rows: 20,
       validation: (rule) => rule.required(),
     }),
+    defineField({
+      name: 'status',
+      type: 'string',
+      description: 'Set by the Create entries button and the function that answers it.',
+      options: {list: ['new', 'ready', 'processing', 'done', 'error']},
+      initialValue: 'new',
+      readOnly: true,
+      hidden: true,
+    }),
+    defineField({
+      name: 'error',
+      title: 'What went wrong',
+      type: 'string',
+      description: 'Fix this, then try again.',
+      readOnly: true,
+      hidden: ({value}) => !value,
+    }),
+    defineField({
+      name: 'entries',
+      title: 'Entries from this memo',
+      type: 'array',
+      of: [defineArrayMember({type: 'reference', to: [{type: 'session'}], weak: true})],
+      readOnly: true,
+      hidden: ({document}) => document?.status !== 'done',
+    }),
+    defineField({name: 'processedAt', type: 'datetime', readOnly: true, hidden: true}),
   ],
   orderings: [
     {name: 'recordedOn', title: 'Newest recording', by: [{field: 'recordedOn', direction: 'desc'}]},
   ],
   preview: {
-    select: {title: 'title', date: 'recordedOn'},
-    prepare: ({title, date}) => ({
+    select: {title: 'title', date: 'recordedOn', status: 'status'},
+    prepare: ({title, date, status}) => ({
       title: title || (date ? `Memo, ${shortDate(date)}` : 'Undated memo'),
-      subtitle: date,
+      subtitle: [date, STATUS_LABELS[status]].filter(Boolean).join(' · '),
     }),
   },
 })
