@@ -14,6 +14,14 @@ Paste a voice memo transcript into the studio and choose Read transcript. It lis
     npm run categories   # first time only: loads the starting categories
     npm run dev
 
+## Start again while testing
+
+In `studio/`:
+
+    npm run reset
+
+It deletes every transcript, entry, activity, creator, person, location and cover, and the categories the AI suggested. The other categories stay. It shows the counts first and only deletes after you type yes. There is no backup and no undo. Never use it after the real import of the old data.
+
 ## Deploy the function
 
 From this folder, the first time:
