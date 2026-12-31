@@ -21,6 +21,15 @@ export const media = defineType({
       validation: (rule) => rule.required(),
     }),
     defineField({
+      name: 'location',
+      type: 'reference',
+      to: [{type: 'location'}],
+      description: 'For something that stays in one place, like a restaurant.',
+      components: {field: showWhen(({madeBy}) => !madeBy)},
+    }),
+    defineField({name: 'description', type: 'text', rows: 3}),
+    defineField({name: 'cover', type: 'image'}),
+    defineField({
       name: 'year',
       title: 'Year released',
       type: 'number',
@@ -89,9 +98,10 @@ export const media = defineType({
     }),
   ],
   preview: {
-    select: {title: 'title', category: 'category.name', year: 'year'},
-    prepare: ({title, category, year}) => ({
+    select: {title: 'title', category: 'category.name', year: 'year', media: 'cover'},
+    prepare: ({title, category, year, media}) => ({
       title,
+      media,
       subtitle: [category, year].filter(Boolean).join(' · '),
     }),
   },
