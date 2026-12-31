@@ -2,11 +2,18 @@ import {DocumentTextIcon} from '@sanity/icons/DocumentText'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 
 const STATUS_LABELS: Record<string, string> = {
-  ready: 'Ready',
-  processing: 'Reading…',
-  done: 'Done',
+  ready: 'Creating entries…',
+  processing: 'Creating entries…',
+  done: 'Entries created',
   error: 'Failed',
 }
+
+const shortDate = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
 
 export const transcript = defineType({
   name: 'transcript',
@@ -16,6 +23,12 @@ export const transcript = defineType({
   description:
     'A pasted voice memo. Always stays a draft, so it can never be read without signing in.',
   fields: [
+    defineField({
+      name: 'title',
+      type: 'string',
+      description:
+        'Optional. Filled in from the entries once they are created, unless you write your own.',
+    }),
     defineField({
       name: 'recordedOn',
       title: 'Recorded on',
@@ -34,24 +47,17 @@ export const transcript = defineType({
     defineField({
       name: 'status',
       type: 'string',
-      description: 'Choose Ready to have the entries drafted. This usually takes under a minute.',
-      options: {
-        layout: 'radio',
-        list: [
-          {value: 'new', title: 'Not yet'},
-          {value: 'ready', title: 'Ready'},
-          {value: 'processing', title: 'Reading…'},
-          {value: 'done', title: 'Done'},
-          {value: 'error', title: 'Failed'},
-        ],
-      },
+      description: 'Set by the Create entries button and the function that answers it.',
+      options: {list: ['new', 'ready', 'processing', 'done', 'error']},
       initialValue: 'new',
+      readOnly: true,
+      hidden: true,
     }),
     defineField({
       name: 'error',
       title: 'What went wrong',
       type: 'string',
-      description: 'Fix this, then choose Ready again.',
+      description: 'Fix this, then try again.',
       readOnly: true,
       hidden: ({value}) => !value,
     }),
@@ -69,9 +75,9 @@ export const transcript = defineType({
     {name: 'recordedOn', title: 'Newest recording', by: [{field: 'recordedOn', direction: 'desc'}]},
   ],
   preview: {
-    select: {date: 'recordedOn', text: 'text', status: 'status'},
-    prepare: ({date, text, status}) => ({
-      title: text ? String(text).slice(0, 80) : 'Empty transcript',
+    select: {title: 'title', date: 'recordedOn', status: 'status'},
+    prepare: ({title, date, status}) => ({
+      title: title || (date ? `Memo, ${shortDate(date)}` : 'Undated memo'),
       subtitle: [date, STATUS_LABELS[status]].filter(Boolean).join(' · '),
     }),
   },

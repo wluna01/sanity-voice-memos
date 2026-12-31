@@ -2,7 +2,7 @@ import {expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
 import {MEDIA_TYPES as STUDIO_TYPES, TAKES_SEVERAL_SITTINGS as STUDIO_SITTINGS} from '../../studio/plugins/lifeLog/mediaTypes'
 import {collectDrafts, toPublished} from '../../studio/plugins/lifeLog/linkedDrafts'
-import {buildPlan} from './build'
+import {buildPlan, titleFrom} from './build'
 import {parseEntries} from './parse'
 import {processTranscript} from './process'
 import {containsPhrase} from './text'
@@ -98,6 +98,14 @@ test('an ordinal written as a number is the same title', () => {
   expect(containsPhrase('we saw the 7th seal', 'The Seventh Seal')).toBe(true)
 })
 
+test('a transcript is titled after what it covers', () => {
+  const titled = (...entries: object[]) =>
+    titleFrom(parseEntries({entries: entries.map((entry) => ({...dune, ...entry}))}))
+  expect(titled({title: 'Emma'}, {title: 'Jaws', progress: 'mentioned'})).toBe('Emma')
+  expect(titled({title: 'A'}, {title: 'B'}, {title: 'C'}, {title: 'C'}, {title: 'D'})).toBe('A, B, C and 1 more')
+  expect(titled()).toBeNull()
+})
+
 test('every prompt variable is supplied, and the privacy rule is included', async () => {
   const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {entries: []})
   await processTranscript(fake.client, 'drafts.memo1')
@@ -155,6 +163,7 @@ function fakeClient(doc: object, answer: unknown) {
   const patch = {
     ifRevisionId: () => patch,
     unset: () => patch,
+    setIfMissing: () => patch,
     set: (values: Record<string, unknown>) => (patches.push(values), patch),
     commit: async () => undefined,
   }

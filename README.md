@@ -1,6 +1,6 @@
 # Voice memos to Sanity
 
-Paste a voice memo transcript into the studio, set it to Ready, and an AI step drafts the entries for review.
+Paste a voice memo transcript into the studio, choose Create entries, and an AI step drafts the entries for review.
 
 - `studio/`: the Sanity Studio. Types and the review list are in `studio/plugins/lifeLog`.
 - `functions/process-transcript/`: the Sanity Function that reads a transcript and writes draft entries.

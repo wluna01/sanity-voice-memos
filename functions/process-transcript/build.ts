@@ -36,6 +36,17 @@ function isRealDate(date: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date)
 }
 
+/**
+ * A title for the transcript, made from its entries. They already leave out private topics, so it does too.
+ */
+export function titleFrom(entries: Extracted[]): string | null {
+  const main = entries.filter((entry) => entry.progress !== 'mentioned')
+  const titles = [...new Set((main.length ? main : entries).map((entry) => entry.title))]
+  if (!titles.length) return null
+  const more = titles.length - 3
+  return titles.slice(0, 3).join(', ') + (more > 0 ? ` and ${more} more` : '')
+}
+
 export interface Transcript {
   _id: string
   text: string

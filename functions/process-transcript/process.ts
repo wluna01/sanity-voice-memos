@@ -1,5 +1,5 @@
 import type {SanityClient} from '@sanity/client'
-import {buildPlan} from './build'
+import {buildPlan, titleFrom} from './build'
 import {parseEntries} from './parse'
 import {EXTRACT} from './prompts'
 import type {Existing} from './types'
@@ -68,8 +68,10 @@ export async function processTranscript(client: SanityClient, id: string): Promi
 
     const transaction = client.transaction()
     for (const planned of plan.docs) transaction.createIfNotExists(planned)
+    const title = titleFrom(entries)
     transaction.patch(id, (patch) =>
-      patch.set({
+      // A title written by hand is kept.
+      (title ? patch.setIfMissing({title}) : patch).set({
         status: 'done',
         processedAt: new Date().toISOString(),
         entries: plan.sessionIds.map((_ref) => ({_key: _ref, _type: 'reference', _ref, _weak: true})),
