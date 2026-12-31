@@ -1,6 +1,7 @@
 import {UsersIcon} from '@sanity/icons/Users'
 import {defineField, defineType, type SanityDocument} from 'sanity'
 import {displayName, personNameFields} from '../names'
+import {linkedList} from '../LinkedList'
 
 const isGroup = (document?: SanityDocument) => document?.kind === 'group'
 
@@ -10,6 +11,7 @@ export const creator = defineType({
   type: 'document',
   icon: UsersIcon,
   description: 'A director, author, studio or anyone else who makes things.',
+  renderMembers: (members) => [...members, linkedList('media', 'Activities')],
   fields: [
     defineField({
       name: 'kind',

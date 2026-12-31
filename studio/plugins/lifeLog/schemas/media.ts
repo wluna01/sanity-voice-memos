@@ -3,6 +3,7 @@ import {defineArrayMember, defineField, defineType} from 'sanity'
 import {displayName} from '../names'
 import {showWhen} from '../showWhen'
 import {lookupFields} from './lookupFields'
+import {linkedList} from '../LinkedList'
 
 const MONTHS = [
   'January',
@@ -26,6 +27,7 @@ export const media = defineType({
   icon: PlayIcon,
   description:
     'A film, game, museum or other thing. Details here are shared by every entry about it.',
+  renderMembers: (members) => [...members, linkedList('session', 'Entries')],
   fields: [
     ...lookupFields,
     defineField({name: 'title', type: 'string', validation: (rule) => rule.required()}),
