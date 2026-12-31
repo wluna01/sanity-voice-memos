@@ -1,4 +1,4 @@
-import {MEDIA_TYPES, type Extracted, type MediaType} from './types'
+import {MEDIA_TYPES, PROGRESS, type Extracted, type MediaType} from './types'
 
 type Raw = Record<string, unknown>
 
@@ -32,6 +32,7 @@ export function parseEntries(response: unknown): Extracted[] {
       title,
       titleAsHeard: text(raw.titleAsHeard),
       type,
+      progress: PROGRESS.find((known) => known === raw.progress) ?? null,
       date: text(raw.date),
       dateIsCertain: raw.dateIsCertain === true,
       minutes: positive(raw.minutes),

@@ -27,6 +27,20 @@ export const session = defineType({
     }),
     defineField({name: 'date', type: 'date', validation: (rule) => rule.required()}),
     defineField({
+      name: 'progress',
+      type: 'string',
+      description: 'For books, shows and other things that take several sittings.',
+      options: {
+        layout: 'radio',
+        direction: 'horizontal',
+        list: [
+          {value: 'started', title: 'Started'},
+          {value: 'ongoing', title: 'Partway through'},
+          {value: 'finished', title: 'Finished'},
+        ],
+      },
+    }),
+    defineField({
       name: 'thoughts',
       type: 'thoughts',
       description: 'How you felt at the time. Your exact words from the memo are marked as quotes.',

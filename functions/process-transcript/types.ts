@@ -5,12 +5,16 @@ export const MEDIA_TYPES = [
 ] as const
 export type MediaType = (typeof MEDIA_TYPES)[number]
 
+export const PROGRESS = ['started', 'ongoing', 'finished'] as const
+export type Progress = (typeof PROGRESS)[number]
+
 export interface Extracted {
   title: string
   /** The title as it was transcribed, which may be a mishearing. */
   titleAsHeard: string | null
   /** Null when the entry is an occasion with no film, place or other activity named. */
   type: MediaType | null
+  progress: Progress | null
   date: string | null
   dateIsCertain: boolean
   minutes: number | null

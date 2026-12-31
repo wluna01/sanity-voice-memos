@@ -1,3 +1,8 @@
+const ORDINALS: Record<string, string> = {
+  '1st': 'first', '2nd': 'second', '3rd': 'third', '4th': 'fourth', '5th': 'fifth',
+  '6th': 'sixth', '7th': 'seventh', '8th': 'eighth', '9th': 'ninth', '10th': 'tenth',
+}
+
 /** Lowercase with punctuation and extra spacing removed, so only the words themselves are compared. */
 export function normalize(text: string): string {
   return text
@@ -6,6 +11,8 @@ export function normalize(text: string): string {
     .replace(/['’‘]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
+    // Transcripts write “5th” where a title has “Fifth”.
+    .replace(/\b(?:[1-9]|10)(?:st|nd|rd|th)\b/g, (word) => ORDINALS[word] ?? word)
 }
 
 /** True if the phrase appears in the text as whole words. */

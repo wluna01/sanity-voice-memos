@@ -83,6 +83,30 @@ test('problems are given as reasons', () => {
   expect(reasonsFor({doubts: ['Not sure.']})).toEqual(['Not sure.'])
 })
 
+test('a book in progress needs no duration, and a finished one does', () => {
+  const book = {...dune, title: 'Emma', type: 'book', minutes: null, titleAsHeard: 'Dune Part Two', people: []}
+  const ongoing = plan({...book, progress: 'ongoing'})
+  expect(ongoing.session.progress).toBe('ongoing')
+  expect(ongoing.reasons).not.toContain('No duration was mentioned.')
+  expect(plan({...book, progress: 'finished'}).reasons).toContain('No duration was mentioned.')
+  expect(plan({...book, progress: 'paused'}).session).not.toHaveProperty('progress')
+})
+
+test('an ordinal written as a number is the same title', () => {
+  expect(containsPhrase('we saw the 7th seal', 'The Seventh Seal')).toBe(true)
+})
+
+test('every prompt variable is supplied, and the privacy rule is included', async () => {
+  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {entries: []})
+  await processTranscript(fake.client, 'drafts.memo1')
+  const [request] = fake.prompt.mock.calls[0] as unknown as [
+    {instruction: string; instructionParams: Record<string, string>},
+  ]
+  const used = [...request.instruction.matchAll(/\$(\w+)/g)].map((match) => match[1])
+  expect(used.sort()).toEqual(Object.keys(request.instructionParams).sort())
+  expect(request.instruction).toContain('Ruminations about friends, family or partners')
+})
+
 test('known activities are reused, and a repeat on the same date is flagged', () => {
   const existing = {
     ...nothing,

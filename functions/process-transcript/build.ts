@@ -124,7 +124,9 @@ export function buildPlan(options: {
       if (date > transcript.recordedOn) reasons.push('The date is after the recording.')
       if (!entry.dateIsCertain) reasons.push('The date is a guess.')
     }
-    if (!entry.minutes && !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)) {
+    // Time spent on something unfinished isn't known yet, so its absence is nothing to check.
+    const unfinished = entry.progress === 'started' || entry.progress === 'ongoing'
+    if (!unfinished && !entry.minutes && !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)) {
       reasons.push('No duration was mentioned.')
     }
 
@@ -170,6 +172,7 @@ export function buildPlan(options: {
       title: entry.title,
       ...(mediaLink && {media: mediaLink}),
       ...(date && {date}),
+      ...(entry.progress && {progress: entry.progress}),
       ...(entry.minutes && {minutes: entry.minutes}),
       ...(entry.episodes && {episodes: entry.episodes}),
       isDateOut: entry.isDateOut,
