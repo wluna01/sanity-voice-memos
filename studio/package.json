@@ -10,7 +10,8 @@
     "deploy": "sanity deploy",
     "deploy-graphql": "sanity graphql deploy",
     "dev": "sanity dev",
-    "start": "sanity start"
+    "start": "sanity start",
+    "test": "node --test import/convert.test.mjs"
   },
   "keywords": [
     "sanity"
