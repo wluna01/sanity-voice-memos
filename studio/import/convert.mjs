@@ -186,7 +186,6 @@ export function convert(documents, categories, cleanup = {}) {
     result.push(
       compact({
         ...base(session),
-        title: old.get(activityId)?.title.trim(),
         media: reference(activityId),
         date,
         minutes: session.minutes || undefined,

@@ -1,6 +1,6 @@
-// Run with `npm test`. All names here are made up.
+// Run with `npm test` in the top folder. All names here are made up.
 import assert from 'node:assert/strict'
-import {test} from 'node:test'
+import {test} from 'vitest'
 import {convert} from './convert.mjs'
 
 const categories = [
@@ -32,7 +32,11 @@ test('a session becomes an entry on the day it started, in local time', () => {
     },
   ])
   assert.equal(byId.s.date, '2020-06-01')
-  assert.equal(byId.s.title, 'A Film')
+  assert.equal(byId.s.media._ref, 'film')
+  // The studio shows the activity's name instead.
+  assert.equal('title' in byId.s, false)
+  // `npm run reset` recognizes imported documents by this.
+  assert.equal(byId.s._createdAt, at._createdAt)
   assert.equal(byId.s.minutes, 120)
   assert.deepEqual(
     byId.s.thoughts.map(({children}) => children[0].text),
