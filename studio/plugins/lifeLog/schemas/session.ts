@@ -81,12 +81,6 @@ export const session = defineType({
     }),
     defineField({name: 'location', type: 'reference', to: [{type: 'location'}]}),
     defineField({
-      name: 'photos',
-      type: 'array',
-      of: [defineArrayMember({type: 'image'})],
-      description: 'Anyone who has a photo’s web address can open it, even without signing in.',
-    }),
-    defineField({
       name: 'transcript',
       title: 'From transcript',
       type: 'reference',
