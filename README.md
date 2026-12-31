@@ -10,6 +10,7 @@ Paste a voice memo transcript into the studio, choose Create entries, and an AI 
 
     cd studio
     npm install
+    npm run categories   # first time only: loads the starting categories
     npm run dev
 
 ## Deploy the function

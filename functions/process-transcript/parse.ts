@@ -1,4 +1,4 @@
-import {MEDIA_TYPES, PROGRESS, type Extracted, type MediaType, type MentionedPerson} from './types'
+import {PROGRESS, type Extracted, type MentionedPerson} from './types'
 
 type Raw = Record<string, unknown>
 
@@ -44,16 +44,13 @@ export function parseEntries(response: unknown): Extracted[] {
   return items(response, 'entries').map((raw, index) => {
     const title = text(raw.title)
     if (!title) throw new Error(`The AI returned entry ${index + 1} without a title.`)
-    const doubts = texts(raw.doubts)
-    let type: MediaType | null = null
-    if (raw.type !== null && raw.type !== undefined) {
-      type = MEDIA_TYPES.find((known) => known === raw.type) ?? 'other'
-      if (type !== raw.type) doubts.push(`The AI used an unknown type, "${String(raw.type)}".`)
-    }
+    const added = isObject(raw.newCategory) ? raw.newCategory : {}
+    const newName = text(added.name)
     return {
       title,
       titleAsHeard: text(raw.titleAsHeard),
-      type,
+      category: text(raw.category),
+      newCategory: newName ? {name: newName, parent: text(added.parent)} : null,
       progress: PROGRESS.find((known) => known === raw.progress) ?? null,
       date: text(raw.date),
       dateIsCertain: raw.dateIsCertain === true,
@@ -66,7 +63,7 @@ export function parseEntries(response: unknown): Extracted[] {
         .filter(isObject)
         .map((piece) => ({text: text(piece.text) ?? '', quote: piece.quote === true}))
         .filter((piece) => piece.text),
-      doubts,
+      doubts: texts(raw.doubts),
     }
   })
 }

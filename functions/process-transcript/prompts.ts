@@ -1,5 +1,3 @@
-import {MEDIA_TYPES} from './types'
-
 // Prompt fills in $name variables from instructionParams, so don't write a literal dollar sign here.
 
 /** What never goes into an entry. The memo itself keeps everything, as a draft only you can read. */
@@ -31,8 +29,11 @@ ${LEAVE_OUT}
 Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 - "title": the correct, official title or place name. For an occasion with no named activity, a short plain label.
 - "titleAsHeard": the exact words in the memo that name it, even if misheard. null if it is not named.
-- "type": one of ${MEDIA_TYPES.join(', ')}. Use "other" if none fits. Use null only for an
-  occasion with no particular activity, such as a date with no place named.
+- "category": the label of the category below that fits best. Use one that is part of another when the memo shows
+  that it applies. null for an occasion with no particular activity, such as a date with no place named.
+- "newCategory": almost always null. Only if no category below fits, or the speaker makes a point of a
+  distinction that the list lacks: {"name": a short general name, "parent": the label of the main category it is
+  part of, or null}. In that case "category" is null.
 - "progress": "mentioned" as described above. For something that takes several sittings, such as a book, show,
   game or course: "started", "ongoing" or "finished", if the speaker says which. Otherwise null.
 - "date": the day it happened, as YYYY-MM-DD. For something "ongoing" or "mentioned", use the recording date.
@@ -72,6 +73,9 @@ Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 If they are clearly someone new, "match" is null and "couldBe" is [].
 
 If there is nothing to record, return {"people": [], "entries": []}.
+
+Categories the speaker already has:
+$categories
 
 People the speaker already has:
 $people

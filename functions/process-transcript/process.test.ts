@@ -1,27 +1,35 @@
 import {describe, expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
-import {
-  MEDIA_TYPES as STUDIO_TYPES,
-  TAKES_SEVERAL_SITTINGS as STUDIO_SITTINGS,
-} from '../../studio/plugins/lifeLog/mediaTypes'
 import {collectDrafts, toPublished} from '../../studio/plugins/lifeLog/linkedDrafts'
 import {buildPlan, titleFrom} from './build'
 import {parseEntries, parsePeople} from './parse'
+import {describeCategories} from './categories'
 import {describePeople} from './people'
 import {processTranscript} from './process'
 import {containsPhrase} from './text'
-import {MEDIA_TYPES, TAKES_SEVERAL_SITTINGS, type Doc, type Existing} from './types'
+import type {Doc, Existing} from './types'
 
 const MEMO =
   "So last night I finally saw Dune Part Two with Sam. I kept checking my watch in the second hour, but I'd see it again on the biggest screen I can find."
 
-const nothing: Existing = {media: [], people: [], locations: [], sessions: []}
+const nothing: Existing = {
+  categories: [
+    {_id: 'film', name: 'Film', sittings: 'one'},
+    {_id: 'book', name: 'Book', sittings: 'several'},
+    {_id: 'museum', name: 'Museum', sittings: 'one'},
+    {_id: 'gallery', name: 'Art gallery', parent: 'museum'},
+  ],
+  media: [],
+  people: [],
+  locations: [],
+  sessions: [],
+}
 const transcript = {_id: 'drafts.memo1', text: MEMO, recordedOn: '2026-12-30'}
 
 const dune = {
   title: 'Dune: Part Two',
   titleAsHeard: 'Dune Part Two',
-  type: 'movie',
+  category: 'c1',
   date: '2026-12-29',
   dateIsCertain: true,
   minutes: 166,
@@ -56,14 +64,57 @@ function plan(
     entries: parseEntries(answer),
     mentioned: parsePeople(answer),
     existing,
+    now: '2026-12-31T00:00:00Z',
   })
   const session = result.docs.find((doc) => doc._type === 'session')!
   return {...result, session, reasons: session.reviewReasons as string[]}
 }
 
-test('the function and the studio list the same types', () => {
-  expect(STUDIO_TYPES.map((type) => type.value)).toEqual([...MEDIA_TYPES])
-  expect(STUDIO_SITTINGS).toEqual(TAKES_SEVERAL_SITTINGS)
+test('the AI is given the categories, with what they are part of', () => {
+  expect(describeCategories(nothing.categories)).toBe(
+    'c1: Film\nc2: Book\nc3: Museum\nc4: Art gallery (part of Museum)',
+  )
+})
+
+describe('categories', () => {
+  const filed = (changes: object, existing = nothing) => {
+    const {docs, reasons} = plan({...dune, ...changes}, {...existing, people: [sam]})
+    const of = (type: string) => docs.filter((doc) => doc._type === type)
+    return {media: of('media')[0], added: of('category'), reasons}
+  }
+
+  test('a known one is used, also when the AI calls it new', () => {
+    const film = {_type: 'reference', _ref: 'film'}
+    expect(filed({}).media.category).toEqual(film)
+    const again = filed({category: null, newCategory: {name: 'film', parent: null}})
+    expect(again.media.category).toEqual(film)
+    expect(again.added).toEqual([])
+  })
+
+  test('a new one is drafted under its main category, and flagged', () => {
+    const {media, added, reasons} = filed({
+      category: null,
+      newCategory: {name: 'History museum', parent: 'c4'},
+    })
+    expect(added).toMatchObject([{name: 'History museum', parent: {_ref: 'museum'}}])
+    expect(added[0]).not.toHaveProperty('sittings')
+    expect(media.category).toMatchObject({_ref: added[0]._id.replace('drafts.', ''), _weak: true})
+    expect(reasons).toEqual(['"History museum" is a new category, part of Museum.'])
+    const top = filed({category: null, newCategory: {name: 'Knitting', parent: null}, progress: 'ongoing'})
+    expect(top.added).toMatchObject([{name: 'Knitting', sittings: 'several'}])
+  })
+
+  test('one that does not exist leaves the choice to you', () => {
+    const {media, reasons} = filed({category: 'c99'})
+    expect(media).not.toHaveProperty('category')
+    expect(reasons).toEqual(['Choose a category for it.'])
+  })
+
+  test('a film and a book with the same title stay separate', () => {
+    const existing = {...nothing, media: [{_id: 'book1', title: 'Dune: Part Two', category: 'book'}]}
+    expect(filed({}, existing).media).toBeDefined()
+    expect(filed({category: 'c2'}, existing).media).toBeUndefined()
+  })
 })
 
 test('quotes match on words, ignoring case, spacing and punctuation', () => {
@@ -112,7 +163,7 @@ test('books need no duration, whatever their progress', () => {
   const book = {
     ...dune,
     title: 'Emma',
-    type: 'book',
+    category: 'c2',
     minutes: null,
     titleAsHeard: 'Dune Part Two',
     people: [],
@@ -209,7 +260,7 @@ test('known activities are reused, and a repeat on the same date is flagged', ()
   const existing = {
     ...nothing,
     people: [sam],
-    media: [{_id: 'dune2', title: 'Dune: Part Two', type: 'movie', runtimeMinutes: 166}],
+    media: [{_id: 'dune2', title: 'Dune: Part Two', category: 'film', runtimeMinutes: 166}],
     sessions: [{_id: 'old', title: 'Dune', date: '2026-12-29', media: 'dune2'}],
   }
   const {docs, session, reasons} = plan({...dune, minutes: null}, existing)
@@ -227,6 +278,7 @@ test('running a transcript again leaves reviewed entries alone', () => {
     entries: parseEntries({entries: [dune]}),
     mentioned: parsePeople({people: [knownSam]}),
     existing: {...nothing, media: of('media'), people: of('person'), sessions: of('session')},
+    now: '2026-12-31T00:00:00Z',
   })
   expect(second.docs).toEqual([])
   expect(second.sessionIds).toEqual(first.sessionIds)

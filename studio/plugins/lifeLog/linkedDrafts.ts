@@ -9,8 +9,8 @@ const PUBLISHABLE = ['session', 'media', 'category', 'creator', 'person', 'locat
 
 const REQUIRED: Record<string, string[]> = {
   session: ['title', 'date'],
-  media: ['title', 'type'],
-  category: ['name', 'parentType'],
+  media: ['title', 'category'],
+  category: ['name'],
   creator: ['name'],
   person: ['firstName'],
   location: ['place'],

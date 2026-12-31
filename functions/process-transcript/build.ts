@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
 import {containsPhrase, normalize, sameText} from './text'
 import {personKey, resolvePerson} from './people'
-import {TAKES_SEVERAL_SITTINGS, type Doc, type Existing, type Extracted, type MentionedPerson} from './types'
+import {findCategory, mainCategory} from './categories'
+import type {Doc, Existing, Extracted, MentionedPerson} from './types'
 
 const DRAFT = 'drafts.'
 export const baseId = (id: string) => (id.startsWith(DRAFT) ? id.slice(DRAFT.length) : id)
@@ -22,11 +23,6 @@ export function collapse<T extends {_id: string}>(docs: T[]): (T & {published: b
     else byId.set(_id, {...(isDraft ? doc : seen), _id, published: seen.published || !isDraft})
   }
   return [...byId.values()]
-}
-
-export function findMedia(existing: Existing, entry: Extracted) {
-  if (!entry.type) return []
-  return collapse(existing.media).filter((doc) => doc.type === entry.type && sameText(doc.title, entry.title))
 }
 
 function isRealDate(date: string): boolean {
@@ -67,11 +63,14 @@ export function buildPlan(options: {
   entries: Extracted[]
   mentioned: MentionedPerson[]
   existing: Existing
+  now: string
 }): Plan {
-  const {transcript, entries, mentioned, existing} = options
+  const {transcript, entries, mentioned, existing, now} = options
   const created = new Map<string, Doc>()
   const sessionIds: string[] = []
 
+  const media = collapse(existing.media)
+  const categories = collapse(existing.categories)
   const people = collapse(existing.people)
   const locations = collapse(existing.locations)
   const sessions = collapse(existing.sessions)
@@ -102,21 +101,70 @@ export function buildPlan(options: {
     return link(type, id, false)
   }
 
+  /** The category to file a new activity under, and the main one it counts towards. */
+  const categorize = (entry: Extracted, reasons: string[]) => {
+    const {category, newCategory} = entry
+    const known =
+      findCategory(categories, category) ??
+      (newCategory && categories.find((doc) => sameText(doc.name, newCategory.name)))
+    if (known) {
+      const main = mainCategory(categories, known)
+      return {ref: link('category', known._id, known.published), main: main._id, sittings: main.sittings}
+    }
+    if (!newCategory) {
+      reasons.push('Choose a category for it.')
+      return {ref: undefined, main: null, sittings: undefined}
+    }
+    const near = findCategory(categories, newCategory.parent)
+    const parent = near && mainCategory(categories, near)
+    const id = makeId('category', normalize(newCategory.name), parent?._id ?? null)
+    const sittings = entry.progress && entry.progress !== 'mentioned' ? 'several' : 'one'
+    created.set(id, {
+      _id: DRAFT + id,
+      _type: 'category',
+      name: newCategory.name,
+      ...(parent ? {parent: link('category', parent._id, parent.published)} : {sittings}),
+      firstSeen: now,
+    })
+    reasons.push(`"${newCategory.name}" is a new category${parent ? `, part of ${parent.name}` : ''}.`)
+    return {
+      ref: link('category', id, false),
+      main: parent?._id ?? id,
+      sittings: parent ? parent.sittings : sittings,
+    }
+  }
+
   entries.forEach((entry) => {
     const reasons: string[] = []
 
     // What it was
     let mediaLink: ReturnType<typeof link> | undefined
-    if (entry.type) {
-      const [match, ...others] = findMedia(existing, entry)
-      if (others.length) reasons.push(`More than one ${entry.type} is called "${entry.title}".`)
+    let runtime: number | undefined
+    let sittings: string | undefined
+    let main: string | null = null
+    if (entry.category || entry.newCategory) {
+      const category = categorize(entry, reasons)
+      main = category.main
+      sittings = category.sittings
+      // A film and a book can share a title. Two kinds of film are still the same film.
+      const [match, ...others] = media.filter((doc) => {
+        const filed = categories.find((known) => known._id === doc.category)
+        return sameText(doc.title, entry.title) && !!filed && mainCategory(categories, filed)._id === main
+      })
+      runtime = match?.runtimeMinutes
+      if (others.length) reasons.push(`More than one activity is called "${entry.title}".`)
       if (match) {
         mediaLink = link('media', match._id, match.published)
         if (!match.published) reasons.push(`"${entry.title}" itself has not been reviewed yet.`)
       } else {
-        const id = makeId('media', entry.type, normalize(entry.title))
+        const id = makeId('media', main, normalize(entry.title))
         if (!created.has(id)) {
-          created.set(id, {_id: DRAFT + id, _type: 'media', title: entry.title, type: entry.type})
+          created.set(id, {
+            _id: DRAFT + id,
+            _type: 'media',
+            title: entry.title,
+            ...(category.ref && {category: category.ref}),
+          })
         }
         mediaLink = link('media', id, false)
       }
@@ -136,13 +184,8 @@ export function buildPlan(options: {
       if (!entry.dateIsCertain) reasons.push('The date is a guess.')
     }
     // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
-    const durationExpected =
-      entry.progress === null && !(entry.type && TAKES_SEVERAL_SITTINGS.includes(entry.type))
-    if (
-      durationExpected &&
-      !entry.minutes &&
-      !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)
-    ) {
+    const inOneGo = sittings === undefined || sittings === 'one'
+    if (inOneGo && entry.progress === null && !entry.minutes && !runtime) {
       reasons.push('No duration was mentioned.')
     }
 
@@ -194,7 +237,7 @@ export function buildPlan(options: {
         )
       : undefined
 
-    const id = makeId('session', baseId(transcript._id), entry.type, normalize(entry.title), date)
+    const id = makeId('session', baseId(transcript._id), main, normalize(entry.title), date)
     if (
       date &&
       sessions.some(
@@ -233,7 +276,7 @@ export function buildPlan(options: {
 
   // Anything that already exists, as a draft or published, is left exactly as it is.
   const known = new Set(
-    [existing.media, existing.people, existing.locations, existing.sessions]
+    [existing.media, existing.categories, existing.people, existing.locations, existing.sessions]
       .flat()
       .map((doc) => baseId(doc._id)),
   )

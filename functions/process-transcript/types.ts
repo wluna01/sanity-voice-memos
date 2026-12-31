@@ -1,28 +1,3 @@
-// Keep in step with studio/plugins/lifeLog/mediaTypes.ts (a test compares the two).
-export const MEDIA_TYPES = [
-  'movie',
-  'show',
-  'video',
-  'videogame',
-  'boardgame',
-  'book',
-  'podcast',
-  'course',
-  'concert',
-  'play',
-  'museum',
-  'event',
-  'restaurant',
-  'bar',
-  'gym',
-  'store',
-  'other',
-] as const
-export type MediaType = (typeof MEDIA_TYPES)[number]
-
-/** Rarely finished in one go, and memos seldom say how long was spent on them. */
-export const TAKES_SEVERAL_SITTINGS: readonly string[] = ['show', 'videogame', 'book', 'course']
-
 export const PROGRESS = ['mentioned', 'started', 'ongoing', 'finished'] as const
 export type Progress = (typeof PROGRESS)[number]
 
@@ -30,8 +5,10 @@ export interface Extracted {
   title: string
   /** The title as it was transcribed, which may be a mishearing. */
   titleAsHeard: string | null
-  /** Null when the entry is an occasion with no film, place or other activity named. */
-  type: MediaType | null
+  /** The AI's label for a known category. With no category at all, the entry is an occasion with no activity. */
+  category: string | null
+  /** For when no known category fits. The parent is a label too. */
+  newCategory: {name: string; parent: string | null} | null
   progress: Progress | null
   date: string | null
   dateIsCertain: boolean
@@ -43,6 +20,13 @@ export interface Extracted {
   location: string | null
   thoughts: {text: string; quote: boolean}[]
   doubts: string[]
+}
+
+export interface KnownCategory {
+  _id: string
+  name?: string
+  parent?: string
+  sittings?: 'one' | 'several' | 'episodes'
 }
 
 export interface KnownPerson {
@@ -64,7 +48,8 @@ export interface MentionedPerson {
 }
 
 export interface Existing {
-  media: {_id: string; title?: string; type?: string; runtimeMinutes?: number}[]
+  media: {_id: string; title?: string; category?: string; runtimeMinutes?: number}[]
+  categories: KnownCategory[]
   people: KnownPerson[]
   locations: {_id: string; place?: string}[]
   sessions: {_id: string; title?: string; date?: string; media?: string}[]
