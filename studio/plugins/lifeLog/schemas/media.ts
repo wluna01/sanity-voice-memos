@@ -1,5 +1,6 @@
 import {PlayIcon} from '@sanity/icons/Play'
 import {defineArrayMember, defineField, defineType} from 'sanity'
+import {displayName} from '../names'
 import {showWhen} from '../showWhen'
 
 export const media = defineType({
@@ -70,7 +71,19 @@ export const media = defineType({
               validation: (rule) => rule.required(),
             }),
           ],
-          preview: {select: {title: 'creator.name', subtitle: 'role'}},
+          preview: {
+            select: {
+              kind: 'creator.kind',
+              firstName: 'creator.firstName',
+              lastName: 'creator.lastName',
+              name: 'creator.name',
+              role: 'role',
+            },
+            prepare: ({kind, firstName, lastName, name, role}) => ({
+              title: displayName(kind === 'group' ? {name} : {firstName, lastName}),
+              subtitle: role,
+            }),
+          },
         }),
       ],
     }),
