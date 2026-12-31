@@ -90,6 +90,11 @@ If they are clearly someone new, "match" is null and "couldBe" is [].
 
 If there is nothing to record, return {"people": [], "entries": []}.
 
+What the speaker has already checked in an earlier reading of this memo. It counts for more than your own
+reading. Correct what they call wrong wherever it matters, in the thoughts too, but never inside a quote. Make no
+entry for what they want left out. Don't raise anything settled here in "doubts" again.
+$checked
+
 Categories the speaker already has:
 $categories
 

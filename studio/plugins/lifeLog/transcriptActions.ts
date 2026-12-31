@@ -1,5 +1,5 @@
 import type {DocumentActionComponent} from 'sanity'
-import {CreateEntries, ReadAgain} from './CreateEntries'
+import {CreateAgain, CreateEntries, ReadAgain} from './CreateEntries'
 
 // Discarding goes back to the published version, which a transcript never has.
 const HIDDEN = ['publish', 'schedule', 'duplicate', 'discardChanges']
@@ -10,6 +10,7 @@ const HIDDEN = ['publish', 'schedule', 'duplicate', 'discardChanges']
  */
 export const transcriptActions = (actions: DocumentActionComponent[]) => [
   CreateEntries,
+  CreateAgain,
   ReadAgain,
   ...actions.filter(({action}) => !action || !HIDDEN.includes(action)),
 ]

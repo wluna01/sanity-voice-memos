@@ -1,4 +1,5 @@
 import {DRAFT, baseId, collapse, link, makeId} from './documents'
+import type {Settled} from './findings'
 import {containsPhrase, normalize, sameText} from './text'
 import {personKey, resolvePerson} from './people'
 import {findCategory} from './categories'
@@ -46,8 +47,10 @@ export function buildPlan(options: {
   mentioned: MentionedPerson[]
   existing: Existing
   now: string
+  /** What you already checked on the transcript. */
+  settled?: Settled
 }): Plan {
-  const {transcript, entries, mentioned, existing, now} = options
+  const {transcript, entries, mentioned, existing, now, settled} = options
   const created = new Map<string, Doc>()
   const sessionIds: string[] = []
 
@@ -98,6 +101,10 @@ export function buildPlan(options: {
 
   entries.forEach((entry) => {
     const reasons: string[] = []
+    // Reasons to look at something you have already checked go nowhere.
+    const unless = (checked: boolean | undefined) => (checked ? [] : reasons)
+    const seen = settled?.entry(entry)
+    if (settled && !seen) reasons.push('This was not in the list you checked.')
 
     // What it was
     let mediaLink: ReturnType<typeof link> | undefined
@@ -105,7 +112,7 @@ export function buildPlan(options: {
     let sittings: string | undefined
     let categoryId: string | null = null
     if (entry.category || entry.newCategory) {
-      const category = categorize(entry, reasons)
+      const category = categorize(entry, entry.newCategory ? unless(seen) : reasons)
       categoryId = category.id
       sittings = category.sittings
       // A film and a book can share a title.
@@ -130,11 +137,11 @@ export function buildPlan(options: {
         mediaLink = link('media', id, false)
       }
       if (!entry.titleAsHeard || !containsPhrase(transcript.text, entry.titleAsHeard)) {
-        reasons.push('The title was not found in the transcript.')
+        unless(seen).push('The title was not found in the transcript.')
       } else if (entry.partOf) {
-        reasons.push(`The transcript says "${entry.titleAsHeard}", which was split into separate works.`)
+        unless(seen).push(`The transcript says "${entry.titleAsHeard}", which was split into separate works.`)
       } else if (!sameText(entry.title, entry.titleAsHeard)) {
-        reasons.push(`The transcript says "${entry.titleAsHeard}", read as "${entry.title}".`)
+        unless(seen).push(`The transcript says "${entry.titleAsHeard}", read as "${entry.title}".`)
       }
     }
 
@@ -152,7 +159,7 @@ export function buildPlan(options: {
     else {
       date = entry.date
       if (date > transcript.recordedOn) reasons.push('The date is after the recording.')
-      if (!entry.dateIsCertain) reasons.push('The date is a guess.')
+      if (!entry.dateIsCertain) unless(settled?.date(entry)).push('The date is a guess.')
     }
     // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
     const inOneGo = sittings === undefined || sittings === 'one'
@@ -180,7 +187,7 @@ export function buildPlan(options: {
         return []
       }
       const resolution = resolvePerson(person, people)
-      if (resolution.reason) reasons.push(resolution.reason)
+      if (resolution.reason) unless(resolution.kind !== 'unclear' && settled?.person(person)).push(resolution.reason)
       if (resolution.kind === 'unclear') return []
       if (resolution.kind === 'known') {
         const known = people.find((doc) => doc._id === resolution.person._id)!
@@ -204,7 +211,7 @@ export function buildPlan(options: {
           (doc) => doc.place,
           entry.location,
           {place: entry.location},
-          reasons,
+          unless(settled?.place(entry.location)),
         )
       : undefined
 
@@ -220,7 +227,7 @@ export function buildPlan(options: {
     ) {
       reasons.push('There is already an entry for this on the same date.')
     }
-    reasons.push(...entry.doubts)
+    reasons.push(...entry.doubts.filter((doubt) => !settled?.doubt(doubt)))
 
     if (sessionIds.includes(id)) return
     sessionIds.push(id)

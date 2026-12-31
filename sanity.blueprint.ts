@@ -11,9 +11,9 @@ export default defineBlueprint({
         on: ['create', 'update'],
         // Transcripts are never published, so the function has to listen to drafts.
         includeDrafts: true,
-        // Pressing Create entries or Fill in details is what sets these.
+        // Pressing Read transcript, Create entries or Fill in details is what sets these.
         filter:
-          '(_type == "transcript" && status == "ready") || (_type in ["media", "location"] && lookup == "wanted")',
+          '(_type == "transcript" && status in ["read", "ready"]) || (_type in ["media", "location"] && lookup == "wanted")',
         projection: '{_id, _type}',
         resource: {type: 'dataset', id: 'dkayagnk.production'},
       },
