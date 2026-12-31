@@ -1,6 +1,6 @@
 import {PlayIcon} from '@sanity/icons/Play'
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {MEDIA_TYPES, mediaTypeTitle} from '../mediaTypes'
+import {MEDIA_TYPES, mediaTypeTitle, TAKES_SEVERAL_SITTINGS} from '../mediaTypes'
 
 export const media = defineType({
   name: 'media',
@@ -42,6 +42,16 @@ export const media = defineType({
       validation: (rule) => rule.integer().positive(),
       hidden: ({document, value}) =>
         value === undefined && document?.type !== 'movie' && document?.type !== 'show',
+    }),
+    defineField({
+      name: 'typicalMinutes',
+      title: 'Typical minutes to finish',
+      type: 'number',
+      description:
+        'The average time to read the whole book, finish the game or watch the whole show.',
+      validation: (rule) => rule.integer().positive(),
+      hidden: ({document, value}) =>
+        value === undefined && !TAKES_SEVERAL_SITTINGS.includes(String(document?.type)),
     }),
     defineField({
       name: 'credits',

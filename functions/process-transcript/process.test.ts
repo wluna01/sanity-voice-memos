@@ -1,12 +1,12 @@
 import {expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
-import {MEDIA_TYPES as STUDIO_TYPES} from '../../studio/plugins/lifeLog/mediaTypes'
+import {MEDIA_TYPES as STUDIO_TYPES, TAKES_SEVERAL_SITTINGS as STUDIO_SITTINGS} from '../../studio/plugins/lifeLog/mediaTypes'
 import {collectDrafts, toPublished} from '../../studio/plugins/lifeLog/linkedDrafts'
 import {buildPlan} from './build'
 import {parseEntries} from './parse'
 import {processTranscript} from './process'
 import {containsPhrase} from './text'
-import {MEDIA_TYPES, type Doc, type Existing} from './types'
+import {MEDIA_TYPES, TAKES_SEVERAL_SITTINGS, type Doc, type Existing} from './types'
 
 const MEMO =
   "So last night I finally saw Dune Part Two with Sam. I kept checking my watch in the second hour, but I'd see it again on the biggest screen I can find."
@@ -39,6 +39,7 @@ function plan(entry: object, existing: Existing = nothing) {
 
 test('the function and the studio list the same types', () => {
   expect(STUDIO_TYPES.map((type) => type.value)).toEqual([...MEDIA_TYPES])
+  expect(STUDIO_SITTINGS).toEqual(TAKES_SEVERAL_SITTINGS)
 })
 
 test('quotes match on words, ignoring case, spacing and punctuation', () => {
@@ -83,12 +84,13 @@ test('problems are given as reasons', () => {
   expect(reasonsFor({doubts: ['Not sure.']})).toEqual(['Not sure.'])
 })
 
-test('a book in progress needs no duration, and a finished one does', () => {
+test('books need no duration, whatever their progress', () => {
   const book = {...dune, title: 'Emma', type: 'book', minutes: null, titleAsHeard: 'Dune Part Two', people: []}
   const ongoing = plan({...book, progress: 'ongoing'})
   expect(ongoing.session.progress).toBe('ongoing')
   expect(ongoing.reasons).not.toContain('No duration was mentioned.')
-  expect(plan({...book, progress: 'finished'}).reasons).toContain('No duration was mentioned.')
+  expect(plan({...book, progress: 'finished'}).reasons).not.toContain('No duration was mentioned.')
+  expect(plan({...dune, minutes: null, progress: 'mentioned'}).reasons).not.toContain('No duration was mentioned.')
   expect(plan({...book, progress: 'paused'}).session).not.toHaveProperty('progress')
 })
 

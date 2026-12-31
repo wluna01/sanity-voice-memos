@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {containsPhrase, normalize, sameText} from './text'
-import type {Doc, Existing, Extracted} from './types'
+import {TAKES_SEVERAL_SITTINGS, type Doc, type Existing, type Extracted} from './types'
 
 const DRAFT = 'drafts.'
 export const baseId = (id: string) => (id.startsWith(DRAFT) ? id.slice(DRAFT.length) : id)
@@ -124,9 +124,10 @@ export function buildPlan(options: {
       if (date > transcript.recordedOn) reasons.push('The date is after the recording.')
       if (!entry.dateIsCertain) reasons.push('The date is a guess.')
     }
-    // Time spent on something unfinished isn't known yet, so its absence is nothing to check.
-    const unfinished = entry.progress === 'started' || entry.progress === 'ongoing'
-    if (!unfinished && !entry.minutes && !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)) {
+    // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
+    const durationExpected =
+      entry.progress === null && !(entry.type && TAKES_SEVERAL_SITTINGS.includes(entry.type))
+    if (durationExpected && !entry.minutes && !(entry.type && findMedia(existing, entry)[0]?.runtimeMinutes)) {
       reasons.push('No duration was mentioned.')
     }
 

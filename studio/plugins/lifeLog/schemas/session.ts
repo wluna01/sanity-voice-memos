@@ -29,11 +29,13 @@ export const session = defineType({
     defineField({
       name: 'progress',
       type: 'string',
-      description: 'For books, shows and other things that take several sittings.',
+      description:
+        'For books, shows, games and other things that take several sittings. Where you were with it on this date.',
       options: {
         layout: 'radio',
         direction: 'horizontal',
         list: [
+          {value: 'mentioned', title: 'Only mentioned'},
           {value: 'started', title: 'Started'},
           {value: 'ongoing', title: 'Partway through'},
           {value: 'finished', title: 'Finished'},
@@ -56,7 +58,8 @@ export const session = defineType({
     defineField({
       name: 'minutes',
       type: 'number',
-      description: 'How long it took. For films and shows, leave empty to use the runtime.',
+      description:
+        'Only if you know it. Leave empty otherwise, and the time can be estimated from the activity.',
       validation: (rule) => rule.integer().positive(),
     }),
     defineField({

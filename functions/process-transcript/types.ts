@@ -5,7 +5,10 @@ export const MEDIA_TYPES = [
 ] as const
 export type MediaType = (typeof MEDIA_TYPES)[number]
 
-export const PROGRESS = ['started', 'ongoing', 'finished'] as const
+/** Rarely finished in one go, and memos seldom say how long was spent on them. */
+export const TAKES_SEVERAL_SITTINGS: readonly string[] = ['show', 'videogame', 'book', 'course']
+
+export const PROGRESS = ['mentioned', 'started', 'ongoing', 'finished'] as const
 export type Progress = (typeof PROGRESS)[number]
 
 export interface Extracted {
