@@ -1,6 +1,6 @@
 import {UsersIcon} from '@sanity/icons/Users'
 import {defineField, defineType, type SanityDocument} from 'sanity'
-import {displayName} from '../names'
+import {displayName, personNameFields} from '../names'
 
 const isGroup = (document?: SanityDocument) => document?.kind === 'group'
 
@@ -25,19 +25,7 @@ export const creator = defineType({
       initialValue: 'person',
       validation: (rule) => rule.required(),
     }),
-    defineField({
-      name: 'firstName',
-      type: 'string',
-      description: 'For someone known by a single name, put it here.',
-      hidden: ({document}) => isGroup(document),
-      validation: (rule) =>
-        rule.custom((value, {document}) => isGroup(document) || !!value || 'Required'),
-    }),
-    defineField({
-      name: 'lastName',
-      type: 'string',
-      hidden: ({document}) => isGroup(document),
-    }),
+    ...personNameFields((document) => !isGroup(document)),
     defineField({
       name: 'name',
       type: 'string',
