@@ -1,9 +1,10 @@
 import {LockIcon} from '@sanity/icons/Lock'
 import type {DocumentActionComponent} from 'sanity'
 
-const HIDDEN = ['publish', 'schedule', 'duplicate']
+// Discarding goes back to the published version, which a transcript never has.
+const HIDDEN = ['publish', 'schedule', 'duplicate', 'discardChanges']
 
-/** The studio makes the first action the main button, so without this one it would be Discard or Delete. */
+/** The studio makes the first action the main button, so without this one it would be Delete. */
 const KeptAsDraft: DocumentActionComponent = () => ({
   label: 'Kept as a draft',
   icon: LockIcon,
