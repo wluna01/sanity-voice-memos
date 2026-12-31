@@ -47,6 +47,7 @@ export function parseEntries(response: unknown): Extracted[] {
     return {
       title,
       titleAsHeard: text(raw.titleAsHeard),
+      partOf: text(raw.partOf),
       category: text(raw.category),
       newCategory: text(raw.newCategory),
       progress: PROGRESS.find((known) => known === raw.progress) ?? null,

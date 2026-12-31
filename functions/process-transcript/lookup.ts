@@ -1,8 +1,10 @@
 import type {SanityClient} from '@sanity/client'
 import {NO_DURATION, type Plan} from './build'
+import {findBook, findShow} from './catalogs'
 import {
   categoryOf,
   describeItems,
+  isEmpty,
   labelsFor,
   labelsIn,
   onlyMissing,
@@ -15,10 +17,11 @@ import {
 } from './details'
 import {DRAFT, baseId, collapse} from './documents'
 import {fullName} from './people'
+import type {Raw} from './parse'
 import {DETAILS} from './prompts'
 import {sameText} from './text'
 import type {Doc, Extracted} from './types'
-import {findWork} from './wikidata'
+import {findWork, type Work} from './wikidata'
 
 export const isConflict = (error: unknown) =>
   typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 409
@@ -35,27 +38,58 @@ const SOURCES: {name: string; find: (client: SanityClient, targets: Target[], kn
       // One request covers everything, however many activities and places there are.
       find: (client, targets, known) => ask(client, DETAILS, {items: describeItems(targets, known.categories)}),
     },
-    {name: 'Wikidata', find: (_client, targets, known) => askWikidata(targets, known)},
+    {
+      name: 'Open Library',
+      find: (_client, targets, known) =>
+        oneByOne(targets, known, ['year', 'credits'], ({title, role}) => (isBook(role) ? findBook(title) : null)),
+    },
+    {
+      name: 'TVmaze',
+      find: (_client, targets, known) =>
+        oneByOne(targets, known, ['year', 'month', 'runtimeMinutes'], ({title, episodes, role, year}) =>
+          episodes && role === 'creator' ? findShow(title, year) : null,
+        ),
+    },
+    {
+      name: 'Wikidata',
+      find: (_client, targets, known) =>
+        oneByOne(targets, known, ['year', 'month', 'credits', 'runtimeMinutes'], findWork),
+    },
   ]
 
-/** Wikidata uses no AI credits. The limit keeps a very long memo within the function's time. */
+const isBook = (role: string) => role === 'author'
+
+/** The catalogs use no AI credits. The limit keeps a very long memo within the function's time. */
 const MOST_WORKS = 12
 
-async function askWikidata(targets: Target[], known: Known) {
-  const found = []
+/** Asks a catalog about each activity that has a maker and lacks one of the fields it knows. */
+async function oneByOne(
+  targets: Target[],
+  known: Known,
+  knows: string[],
+  find: (work: Work) => Promise<Raw | null> | null,
+) {
+  const found: Raw[] = []
   let asked = 0
   for (const [index, {doc}] of targets.entries()) {
     const category = categoryOf(doc, known.categories)
-    const useful = wanted(doc, known.categories).some((key) => ['released', 'credits', 'runtimeMinutes'].includes(key))
-    if (!category?.madeBy || !useful || asked === MOST_WORKS) continue
-    asked++
-    const work = await findWork({
+    if (doc._type !== 'media' || !category?.madeBy || !knows.some((field) => isEmpty(doc[field]))) continue
+    const request = find({
       title: String(doc.title),
-      role: category.madeBy,
+      role: category.madeBy.trim().toLowerCase(),
       episodes: category.sittings === 'episodes',
       ...(typeof doc.year === 'number' && {year: doc.year}),
     })
-    if (work) found.push({...work, n: index + 1, identified: true})
+    if (!request) continue
+    try {
+      const work = await request
+      if (work) found.push({...work, n: index + 1, identified: true})
+    } catch (error) {
+      // Being turned away once means the rest would be too. Keep what was already found.
+      if (!found.length) throw error
+      break
+    }
+    if (++asked === MOST_WORKS) break
   }
   return {items: found}
 }
