@@ -19,5 +19,8 @@ export const MEDIA_TYPES = [
   {value: 'other', title: 'Other'},
 ]
 
+/** Rarely finished in one go, so one entry's time says little about the whole. */
+export const TAKES_SEVERAL_SITTINGS = ['show', 'videogame', 'book', 'course']
+
 export const mediaTypeTitle = (value: unknown) =>
   MEDIA_TYPES.find((type) => type.value === value)?.title
