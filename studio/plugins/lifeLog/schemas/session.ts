@@ -1,6 +1,5 @@
 import {CalendarIcon} from '@sanity/icons/Calendar'
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {mediaTypeTitle} from '../mediaTypes'
 
 export const session = defineType({
   name: 'session',
@@ -94,10 +93,10 @@ export const session = defineType({
   ],
   orderings: [{name: 'date', title: 'Newest', by: [{field: 'date', direction: 'desc'}]}],
   preview: {
-    select: {title: 'title', date: 'date', type: 'media.type', isDateOut: 'isDateOut'},
-    prepare: ({title, date, type, isDateOut}) => ({
+    select: {title: 'title', date: 'date', category: 'media.category.name', isDateOut: 'isDateOut'},
+    prepare: ({title, date, category, isDateOut}) => ({
       title,
-      subtitle: [date, mediaTypeTitle(type), isDateOut && 'Date'].filter(Boolean).join(' · '),
+      subtitle: [date, category, isDateOut && 'Date'].filter(Boolean).join(' · '),
     }),
   },
 })

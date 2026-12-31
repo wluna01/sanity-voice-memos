@@ -1,6 +1,6 @@
 import {PlayIcon} from '@sanity/icons/Play'
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {MEDIA_TYPES, mediaTypeTitle, TAKES_SEVERAL_SITTINGS} from '../mediaTypes'
+import {showWhen} from '../showWhen'
 
 export const media = defineType({
   name: 'media',
@@ -12,50 +12,46 @@ export const media = defineType({
   fields: [
     defineField({name: 'title', type: 'string', validation: (rule) => rule.required()}),
     defineField({
-      name: 'type',
-      type: 'string',
-      options: {list: MEDIA_TYPES},
-      validation: (rule) => rule.required(),
-    }),
-    defineField({
       name: 'category',
       type: 'reference',
       to: [{type: 'category'}],
-      options: {
-        filter: ({document}) => ({
-          filter: 'parentType == $type',
-          params: {type: document.type ?? ''},
-        }),
-      },
+      description:
+        'Pick one, or create your own. It decides which of the details below are asked for.',
+      validation: (rule) => rule.required(),
     }),
     defineField({
       name: 'year',
       title: 'Year released',
       type: 'number',
+      components: {field: showWhen(({madeBy}) => !!madeBy)},
       validation: (rule) => rule.integer().positive(),
     }),
     defineField({
       name: 'runtimeMinutes',
       title: 'Runtime in minutes',
       type: 'number',
-      description: 'For a show, one typical episode.',
+      description: 'For something in episodes, one typical episode.',
       validation: (rule) => rule.integer().positive(),
-      hidden: ({document, value}) =>
-        value === undefined && document?.type !== 'movie' && document?.type !== 'show',
+      components: {
+        field: showWhen(
+          ({sittings, madeBy}) => sittings === 'episodes' || (sittings === 'one' && !!madeBy),
+        ),
+      },
     }),
     defineField({
       name: 'typicalMinutes',
       title: 'Typical minutes to finish',
       type: 'number',
       description:
-        'The average time to read the whole book, finish the game or watch the whole show.',
+        'The average time to read the whole book, finish the game or get through every episode.',
       validation: (rule) => rule.integer().positive(),
-      hidden: ({document, value}) =>
-        value === undefined && !TAKES_SEVERAL_SITTINGS.includes(String(document?.type)),
+      components: {field: showWhen(({sittings}) => sittings !== 'one')},
     }),
     defineField({
       name: 'credits',
+      title: 'Made by',
       type: 'array',
+      components: {field: showWhen(({madeBy}) => !!madeBy)},
       of: [
         defineArrayMember({
           name: 'credit',
@@ -70,7 +66,7 @@ export const media = defineType({
             defineField({
               name: 'role',
               type: 'string',
-              options: {list: ['director', 'creator', 'author', 'developer', 'designer']},
+              description: 'Such as director or author.',
               validation: (rule) => rule.required(),
             }),
           ],
@@ -80,10 +76,10 @@ export const media = defineType({
     }),
   ],
   preview: {
-    select: {title: 'title', type: 'type', category: 'category.name', year: 'year'},
-    prepare: ({title, type, category, year}) => ({
+    select: {title: 'title', category: 'category.name', year: 'year'},
+    prepare: ({title, category, year}) => ({
       title,
-      subtitle: [mediaTypeTitle(type), category, year].filter(Boolean).join(' · '),
+      subtitle: [category, year].filter(Boolean).join(' · '),
     }),
   },
 })
