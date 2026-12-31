@@ -5,6 +5,8 @@ export const category = defineType({
   name: 'category',
   title: 'Category',
   type: 'document',
+  // The name already shows above the form and in its own field.
+  __experimental_formPreviewTitle: false,
   icon: TagIcon,
   description: 'What sort of thing an activity is, such as Film or Museum.',
   fields: [

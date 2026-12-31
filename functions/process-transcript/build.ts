@@ -234,7 +234,8 @@ export function buildPlan(options: {
     created.set(id, {
       _id: DRAFT + id,
       _type: 'session',
-      title: entry.title,
+      // An entry about an activity goes by that activity's name.
+      ...(!mediaLink && {title: entry.title}),
       ...(mediaLink && {media: mediaLink}),
       ...(date && {date}),
       ...(entry.progress && {progress: entry.progress}),
