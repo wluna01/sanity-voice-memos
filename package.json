@@ -1,0 +1,19 @@
+{
+  "name": "voice-memos-pipeline",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sanity/blueprints": "^0.41.2",
+    "@sanity/client": "^8.18.0",
+    "@sanity/functions": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0",
+    "vitest": "^5.1.2"
+  }
+}

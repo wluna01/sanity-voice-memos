@@ -1,13 +1,18 @@
 import {UserIcon} from '@sanity/icons/User'
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {displayName, personNameFields} from '../names'
+import {displayName, nameFieldset, personNameFields} from '../names'
+import {linkedList} from '../LinkedList'
 
 export const person = defineType({
   name: 'person',
   title: 'Person',
   type: 'document',
+  // The name already shows above the form and in its own field.
+  __experimental_formPreviewTitle: false,
   icon: UserIcon,
   description: 'Someone you do things with.',
+  renderMembers: (members) => [...members, linkedList('session', 'Entries')],
+  fieldsets: [nameFieldset],
   fields: [
     ...personNameFields(),
     defineField({

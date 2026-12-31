@@ -1,5 +1,7 @@
 import {PinIcon} from '@sanity/icons/Pin'
 import {defineField, defineType} from 'sanity'
+import {lookupFields, lookupFieldset} from './lookupFields'
+import {linkedList} from '../LinkedList'
 
 const KINDS = [
   {value: 'city', title: 'City'},
@@ -19,15 +21,29 @@ export const location = defineType({
   name: 'location',
   title: 'Location',
   type: 'document',
+  // The name already shows above the form and in its own field.
+  __experimental_formPreviewTitle: false,
   icon: PinIcon,
+  renderMembers: (members) => [
+    ...members,
+    linkedList('session', 'Entries'),
+    linkedList('media', 'Activities'),
+  ],
+  fieldsets: [{name: 'where', title: 'Where', options: {columns: 2}}, lookupFieldset],
   fields: [
     defineField({name: 'place', type: 'string', validation: (rule) => rule.required()}),
     defineField({name: 'kind', title: 'Kind of place', type: 'string', options: {list: KINDS}}),
-    defineField({name: 'city', type: 'string', hidden: ({document}) => document?.kind === 'city'}),
-    defineField({name: 'country', type: 'string'}),
+    defineField({
+      name: 'city',
+      type: 'string',
+      fieldset: 'where',
+      hidden: ({document}) => document?.kind === 'city',
+    }),
+    defineField({name: 'country', type: 'string', fieldset: 'where'}),
     defineField({
       name: 'coordinates',
       type: 'geopoint',
+      options: {collapsible: true, collapsed: true, columns: 3},
       description: 'Not for private places, such as someone’s home.',
       hidden: ({document, value}) => document?.kind === 'home' && !value,
       validation: (rule) =>
@@ -35,6 +51,7 @@ export const location = defineType({
           value && document?.kind === 'home' ? 'Leave this empty for someone’s home.' : true,
         ),
     }),
+    ...lookupFields,
   ],
   preview: {
     select: {title: 'place', kind: 'kind', city: 'city'},
