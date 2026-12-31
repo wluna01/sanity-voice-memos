@@ -274,6 +274,15 @@ describe('two people with the same name', () => {
     ])
   })
 
+  test('someone mentioned by relationship is matched through how you know them', () => {
+    const only = {...nothing, people: [{_id: 'g', firstName: 'Robin', context: 'My girlfriend'}]}
+    const girlfriend = {...someone, heardAs: 'my girlfriend', firstName: 'Girlfriend', match: 'p1'}
+    expect(linked(only, girlfriend)).toEqual({ids: ['g'], reasons: [], added: []})
+    expect(linked(only, {...girlfriend, heardAs: 'my sister'}).reasons).toEqual([
+      'Took "my sister" to be Robin (My girlfriend).',
+    ])
+  })
+
   test('a known spelling needs no check, and an unknown one does', () => {
     const only = {...nothing, people: [pickleball]}
     expect(linked(only, {...chris, heardAs: 'Kris', match: 'p1'}).reasons).toEqual([])

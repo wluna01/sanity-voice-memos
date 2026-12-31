@@ -52,9 +52,11 @@ Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 - "minutes": how long it took, only if the speaker says so, as a whole number. Never estimate it. Otherwise null.
   A time given for a whole set is not the time of each work: use null, and mention it in "doubts".
 - "episodes": number of episodes watched, for shows, if stated. Otherwise null.
-- "isDateOut": true if the speaker describes this as a date (romantic).
-- "people": the "key" of each person who was there with the speaker. Not actors, directors or characters, and not
-  someone who only recommended it or gave it as a present.
+- "people": the "key" of everyone who was there with the speaker, as completely as you can. The speaker looks
+  things up later by who they did them with. Include anyone mentioned by relationship instead of name, such as
+  "my girlfriend" or "her parents", and anyone the memo shows was there without saying so outright, such as the
+  other person in a "we", or on a date or trip this was part of. For someone whose presence you worked out, say so
+  in "doubts". Not actors, directors or characters, and not someone who only recommended it or gave it as a present.
 - "location": the venue or place where it happened, if named and different from the title. Otherwise null.
 - "clues": what the memo says that helps identify the work or place, such as an author, actor, plot, year,
   neighborhood or city. A few words. Otherwise null.
@@ -75,12 +77,13 @@ Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 - "key": a label you make up, such as "a".
 - "heardAs": the name exactly as it is in the memo. For someone described without a name, the description.
 - "firstName", "lastName": the name spelled correctly. lastName is null if it isn't known. For someone without
-  a name, put a plain description such as "Sam's mother" in firstName.
-- "context": how the speaker knows them, in a few neutral words such as "from pickleball" or "from work", only
+  a name, put a plain description such as "Sam's mother" in firstName. List two parents as two people.
+- "context": how the speaker knows them, in a few neutral words such as "from pickleball", "from work" or "my girlfriend", only
   if the memo makes it plain. Otherwise null. This is the one place where work may be named, and only as where
   they know each other from. Nothing about feelings, opinions, or how the relationship is going.
 - "match": the label of the known person below who this is, or null. Use the name, the other spellings and what
-  they are known from. A shared first name is not enough when the memo's context points to someone else.
+  they are known from. Someone mentioned only by relationship is the known person with that relationship, and
+  someone named in one place and called "my girlfriend" in another is one person. A shared first name is not enough when the memo's context points to someone else.
 - "couldBe": if more than one known person fits, or one might fit but you can't tell, their labels, with
   "match" null. Otherwise []. Don't guess.
 If they are clearly someone new, "match" is null and "couldBe" is [].

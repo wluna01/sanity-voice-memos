@@ -68,14 +68,9 @@ export const session = defineType({
       validation: (rule) => rule.integer().positive(),
     }),
     defineField({
-      name: 'isDateOut',
-      title: 'This was a date',
-      type: 'boolean',
-      initialValue: false,
-    }),
-    defineField({
       name: 'people',
       type: 'array',
+      description: 'Everyone who was there with you.',
       of: [defineArrayMember({type: 'reference', to: [{type: 'person'}]})],
       validation: (rule) => rule.unique(),
     }),
@@ -93,10 +88,10 @@ export const session = defineType({
   ],
   orderings: [{name: 'date', title: 'Newest', by: [{field: 'date', direction: 'desc'}]}],
   preview: {
-    select: {title: 'title', date: 'date', category: 'media.category.name', isDateOut: 'isDateOut'},
-    prepare: ({title, date, category, isDateOut}) => ({
+    select: {title: 'title', date: 'date', category: 'media.category.name'},
+    prepare: ({title, date, category}) => ({
       title,
-      subtitle: [date, category, isDateOut && 'Date'].filter(Boolean).join(' · '),
+      subtitle: [date, category].filter(Boolean).join(' · '),
     }),
   },
 })
