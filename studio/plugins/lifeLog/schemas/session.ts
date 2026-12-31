@@ -1,0 +1,70 @@
+import {CalendarIcon} from '@sanity/icons/Calendar'
+import {defineArrayMember, defineField, defineType} from 'sanity'
+import {mediaTypeTitle} from '../mediaTypes'
+
+export const session = defineType({
+  name: 'session',
+  title: 'Entry',
+  type: 'document',
+  icon: CalendarIcon,
+  description: 'One time you did something. Watching a film twice makes two entries.',
+  fields: [
+    defineField({name: 'title', type: 'string', validation: (rule) => rule.required()}),
+    defineField({
+      name: 'media',
+      title: 'What it was',
+      type: 'reference',
+      to: [{type: 'media'}],
+      description: 'Leave empty for an occasion with no particular film, place or activity.',
+    }),
+    defineField({name: 'date', type: 'date', validation: (rule) => rule.required()}),
+    defineField({
+      name: 'thoughts',
+      type: 'thoughts',
+      description: 'How you felt at the time. Your exact words from the memo are marked as quotes.',
+    }),
+    defineField({
+      name: 'minutes',
+      type: 'number',
+      description: 'How long it took. For films and shows, leave empty to use the runtime.',
+      validation: (rule) => rule.integer().positive(),
+    }),
+    defineField({
+      name: 'episodes',
+      type: 'number',
+      description: 'For shows: how many episodes.',
+      validation: (rule) => rule.integer().positive(),
+    }),
+    defineField({
+      name: 'isDateOut',
+      title: 'This was a date',
+      type: 'boolean',
+      initialValue: false,
+    }),
+    defineField({
+      name: 'people',
+      type: 'array',
+      of: [defineArrayMember({type: 'reference', to: [{type: 'person'}]})],
+      validation: (rule) => rule.unique(),
+    }),
+    defineField({name: 'location', type: 'reference', to: [{type: 'location'}]}),
+    defineField({
+      name: 'transcript',
+      title: 'From transcript',
+      type: 'reference',
+      to: [{type: 'transcript'}],
+      // Weak, because transcripts are never published.
+      weak: true,
+      readOnly: true,
+      hidden: ({value}) => !value,
+    }),
+  ],
+  orderings: [{name: 'date', title: 'Newest', by: [{field: 'date', direction: 'desc'}]}],
+  preview: {
+    select: {title: 'title', date: 'date', type: 'media.type', isDateOut: 'isDateOut'},
+    prepare: ({title, date, type, isDateOut}) => ({
+      title,
+      subtitle: [date, mediaTypeTitle(type), isDateOut && 'Date'].filter(Boolean).join(' · '),
+    }),
+  },
+})
