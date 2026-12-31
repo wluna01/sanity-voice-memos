@@ -6,17 +6,6 @@ export const categoryRef = (index: number) => `c${index + 1}`
 export const findCategory = <T extends KnownCategory>(categories: T[], ref: string | null) =>
   ref ? categories.find((_, index) => categoryRef(index) === ref) : undefined
 
-/** The main category: the parent if there is one, otherwise the category itself. */
-export function mainCategory<T extends KnownCategory>(categories: T[], category: T): T {
-  return categories.find((other) => other._id === category.parent) ?? category
-}
-
 /** The list of categories given to the AI. */
-export function describeCategories(categories: KnownCategory[]): string {
-  return categories
-    .map((category, index) => {
-      const main = mainCategory(categories, category)
-      return `${categoryRef(index)}: ${category.name}${main === category ? '' : ` (part of ${main.name})`}`
-    })
-    .join('\n')
-}
+export const describeCategories = (categories: KnownCategory[]): string =>
+  categories.map((category, index) => `${categoryRef(index)}: ${category.name}`).join('\n')

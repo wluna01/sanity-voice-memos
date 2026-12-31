@@ -29,11 +29,10 @@ ${LEAVE_OUT}
 Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 - "title": the correct, official title or place name. For an occasion with no named activity, a short plain label.
 - "titleAsHeard": the exact words in the memo that name it, even if misheard. null if it is not named.
-- "category": the label of the category below that fits best. Use one that is part of another when the memo shows
-  that it applies. null for an occasion with no particular activity, such as a date with no place named.
+- "category": the label of the category below that fits best. null for an occasion with no particular activity,
+  such as a date with no place named.
 - "newCategory": almost always null. Only if no category below fits, or the speaker makes a point of a
-  distinction that the list lacks: {"name": a short general name, "parent": the label of the main category it is
-  part of, or null}. In that case "category" is null.
+  distinction that the list lacks, a short general name for a new one. In that case "category" is null.
 - "progress": "mentioned" as described above. For something that takes several sittings, such as a book, show,
   game or course: "started", "ongoing" or "finished", if the speaker says which. Otherwise null.
 - "date": the day it happened, as YYYY-MM-DD. For something "ongoing" or "mentioned", use the recording date.

@@ -44,13 +44,11 @@ export function parseEntries(response: unknown): Extracted[] {
   return items(response, 'entries').map((raw, index) => {
     const title = text(raw.title)
     if (!title) throw new Error(`The AI returned entry ${index + 1} without a title.`)
-    const added = isObject(raw.newCategory) ? raw.newCategory : {}
-    const newName = text(added.name)
     return {
       title,
       titleAsHeard: text(raw.titleAsHeard),
       category: text(raw.category),
-      newCategory: newName ? {name: newName, parent: text(added.parent)} : null,
+      newCategory: text(raw.newCategory),
       progress: PROGRESS.find((known) => known === raw.progress) ?? null,
       date: text(raw.date),
       dateIsCertain: raw.dateIsCertain === true,

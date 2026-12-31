@@ -17,7 +17,7 @@ const nothing: Existing = {
     {_id: 'film', name: 'Film', sittings: 'one'},
     {_id: 'book', name: 'Book', sittings: 'several'},
     {_id: 'museum', name: 'Museum', sittings: 'one'},
-    {_id: 'gallery', name: 'Art gallery', parent: 'museum'},
+    {_id: 'gym', name: 'Gym', sittings: 'several'},
   ],
   media: [],
   people: [],
@@ -70,10 +70,8 @@ function plan(
   return {...result, session, reasons: session.reviewReasons as string[]}
 }
 
-test('the AI is given the categories, with what they are part of', () => {
-  expect(describeCategories(nothing.categories)).toBe(
-    'c1: Film\nc2: Book\nc3: Museum\nc4: Art gallery (part of Museum)',
-  )
+test('the AI is given the categories', () => {
+  expect(describeCategories(nothing.categories)).toBe('c1: Film\nc2: Book\nc3: Museum\nc4: Gym')
 })
 
 describe('categories', () => {
@@ -86,22 +84,23 @@ describe('categories', () => {
   test('a known one is used, also when the AI calls it new', () => {
     const film = {_type: 'reference', _ref: 'film'}
     expect(filed({}).media.category).toEqual(film)
-    const again = filed({category: null, newCategory: {name: 'film', parent: null}})
+    const again = filed({category: null, newCategory: 'film'})
     expect(again.media.category).toEqual(film)
     expect(again.added).toEqual([])
   })
 
-  test('a new one is drafted under its main category, and flagged', () => {
-    const {media, added, reasons} = filed({
-      category: null,
-      newCategory: {name: 'History museum', parent: 'c4'},
-    })
-    expect(added).toMatchObject([{name: 'History museum', parent: {_ref: 'museum'}}])
-    expect(added[0]).not.toHaveProperty('sittings')
+  test('a new one is drafted and flagged', () => {
+    const {media, added, reasons} = filed({category: null, newCategory: 'Art gallery'})
+    expect(added).toMatchObject([{name: 'Art gallery', sittings: 'one'}])
     expect(media.category).toMatchObject({_ref: added[0]._id.replace('drafts.', ''), _weak: true})
-    expect(reasons).toEqual(['"History museum" is a new category, part of Museum.'])
-    const top = filed({category: null, newCategory: {name: 'Knitting', parent: null}, progress: 'ongoing'})
-    expect(top.added).toMatchObject([{name: 'Knitting', sittings: 'several'}])
+    expect(reasons).toEqual(['"Art gallery" is a new category.'])
+    const slow = filed({category: null, newCategory: 'Knitting', progress: 'ongoing'})
+    expect(slow.added).toMatchObject([{name: 'Knitting', sittings: 'several'}])
+  })
+
+  test('a gym visit works without a duration or an end', () => {
+    const visit = {title: 'Gym', category: 'c4', progress: null, minutes: null}
+    expect(filed(visit).reasons).not.toContain('No duration was mentioned.')
   })
 
   test('one that does not exist leaves the choice to you', () => {

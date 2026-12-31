@@ -7,8 +7,8 @@ export interface Extracted {
   titleAsHeard: string | null
   /** The AI's label for a known category. With no category at all, the entry is an occasion with no activity. */
   category: string | null
-  /** For when no known category fits. The parent is a label too. */
-  newCategory: {name: string; parent: string | null} | null
+  /** A name, for when no known category fits. */
+  newCategory: string | null
   progress: Progress | null
   date: string | null
   dateIsCertain: boolean
@@ -25,7 +25,6 @@ export interface Extracted {
 export interface KnownCategory {
   _id: string
   name?: string
-  parent?: string
   sittings?: 'one' | 'several' | 'episodes'
 }
 

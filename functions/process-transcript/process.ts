@@ -8,7 +8,7 @@ import type {Existing} from './types'
 
 const EXISTING = `{
   "media": *[_type == "media"]{_id, title, "category": category._ref, runtimeMinutes},
-  "categories": *[_type == "category"] | order(name asc){_id, name, "parent": parent._ref, sittings},
+  "categories": *[_type == "category"] | order(name asc){_id, name, sittings},
   "people": *[_type == "person"]{_id, firstName, lastName, context, otherSpellings},
   "locations": *[_type == "location"]{_id, place},
   "sessions": *[_type == "session"]{_id, title, date, "media": media._ref}

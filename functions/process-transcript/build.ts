@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {containsPhrase, normalize, sameText} from './text'
 import {personKey, resolvePerson} from './people'
-import {findCategory, mainCategory} from './categories'
+import {findCategory} from './categories'
 import type {Doc, Existing, Extracted, MentionedPerson} from './types'
 
 const DRAFT = 'drafts.'
@@ -101,37 +101,23 @@ export function buildPlan(options: {
     return link(type, id, false)
   }
 
-  /** The category to file a new activity under, and the main one it counts towards. */
+  /** The category an activity belongs to, drafted if it is new. */
   const categorize = (entry: Extracted, reasons: string[]) => {
     const {category, newCategory} = entry
     const known =
-      findCategory(categories, category) ??
-      (newCategory && categories.find((doc) => sameText(doc.name, newCategory.name)))
+      findCategory(categories, category) ?? categories.find((doc) => sameText(doc.name, newCategory))
     if (known) {
-      const main = mainCategory(categories, known)
-      return {ref: link('category', known._id, known.published), main: main._id, sittings: main.sittings}
+      return {ref: link('category', known._id, known.published), id: known._id, sittings: known.sittings}
     }
     if (!newCategory) {
       reasons.push('Choose a category for it.')
-      return {ref: undefined, main: null, sittings: undefined}
+      return {ref: undefined, id: null, sittings: undefined}
     }
-    const near = findCategory(categories, newCategory.parent)
-    const parent = near && mainCategory(categories, near)
-    const id = makeId('category', normalize(newCategory.name), parent?._id ?? null)
+    const id = makeId('category', normalize(newCategory))
     const sittings = entry.progress && entry.progress !== 'mentioned' ? 'several' : 'one'
-    created.set(id, {
-      _id: DRAFT + id,
-      _type: 'category',
-      name: newCategory.name,
-      ...(parent ? {parent: link('category', parent._id, parent.published)} : {sittings}),
-      firstSeen: now,
-    })
-    reasons.push(`"${newCategory.name}" is a new category${parent ? `, part of ${parent.name}` : ''}.`)
-    return {
-      ref: link('category', id, false),
-      main: parent?._id ?? id,
-      sittings: parent ? parent.sittings : sittings,
-    }
+    created.set(id, {_id: DRAFT + id, _type: 'category', name: newCategory, sittings, firstSeen: now})
+    reasons.push(`"${newCategory}" is a new category.`)
+    return {ref: link('category', id, false), id, sittings}
   }
 
   entries.forEach((entry) => {
@@ -141,23 +127,22 @@ export function buildPlan(options: {
     let mediaLink: ReturnType<typeof link> | undefined
     let runtime: number | undefined
     let sittings: string | undefined
-    let main: string | null = null
+    let categoryId: string | null = null
     if (entry.category || entry.newCategory) {
       const category = categorize(entry, reasons)
-      main = category.main
+      categoryId = category.id
       sittings = category.sittings
-      // A film and a book can share a title. Two kinds of film are still the same film.
-      const [match, ...others] = media.filter((doc) => {
-        const filed = categories.find((known) => known._id === doc.category)
-        return sameText(doc.title, entry.title) && !!filed && mainCategory(categories, filed)._id === main
-      })
+      // A film and a book can share a title.
+      const [match, ...others] = media.filter(
+        (doc) => doc.category === categoryId && sameText(doc.title, entry.title),
+      )
       runtime = match?.runtimeMinutes
       if (others.length) reasons.push(`More than one activity is called "${entry.title}".`)
       if (match) {
         mediaLink = link('media', match._id, match.published)
         if (!match.published) reasons.push(`"${entry.title}" itself has not been reviewed yet.`)
       } else {
-        const id = makeId('media', main, normalize(entry.title))
+        const id = makeId('media', categoryId, normalize(entry.title))
         if (!created.has(id)) {
           created.set(id, {
             _id: DRAFT + id,
@@ -237,7 +222,7 @@ export function buildPlan(options: {
         )
       : undefined
 
-    const id = makeId('session', baseId(transcript._id), main, normalize(entry.title), date)
+    const id = makeId('session', baseId(transcript._id), categoryId, normalize(entry.title), date)
     if (
       date &&
       sessions.some(
