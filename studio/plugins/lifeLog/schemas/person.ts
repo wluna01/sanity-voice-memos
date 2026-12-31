@@ -1,6 +1,6 @@
 import {UserIcon} from '@sanity/icons/User'
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {displayName} from '../names'
+import {displayName, personNameFields} from '../names'
 
 export const person = defineType({
   name: 'person',
@@ -9,8 +9,7 @@ export const person = defineType({
   icon: UserIcon,
   description: 'Someone you do things with.',
   fields: [
-    defineField({name: 'firstName', type: 'string', validation: (rule) => rule.required()}),
-    defineField({name: 'lastName', type: 'string'}),
+    ...personNameFields(),
     defineField({
       name: 'context',
       title: 'How I know them',
