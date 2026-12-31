@@ -55,7 +55,6 @@ export function parseEntries(response: unknown): Extracted[] {
       dateIsCertain: raw.dateIsCertain === true,
       minutes: positive(raw.minutes),
       episodes: positive(raw.episodes),
-      isDateOut: raw.isDateOut === true,
       people: texts(raw.people),
       location: text(raw.location),
       clues: text(raw.clues),
