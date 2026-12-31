@@ -6,10 +6,9 @@ export interface CategorySettings {
   madeBy: string | null
 }
 
-/** Settings come from the main category, so a category under another one follows its parent. */
 const SETTINGS = `*[_id in [$id, "drafts." + $id]][0]{
-  "sittings": coalesce(parent->sittings, sittings, "one"),
-  "madeBy": select(defined(parent) => parent->madeBy, madeBy)
+  "sittings": coalesce(sittings, "one"),
+  madeBy
 }`
 
 function useCategorySettings(): CategorySettings | null {
