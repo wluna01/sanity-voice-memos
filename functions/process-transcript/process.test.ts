@@ -294,6 +294,9 @@ test('publishing an entry includes what it links to, but never the transcript', 
   expect(published).not.toHaveProperty('reviewReasons')
   expect(published.media).toEqual({_type: 'reference', _ref: toPublished(found[0])._id})
   expect(published.transcript).toMatchObject({_weak: true})
+  const creator = {...found[0], _type: 'creator', firstName: undefined}
+  expect(toPublished({...creator, kind: 'group', name: 'A band'})).toMatchObject({name: 'A band'})
+  expect(() => toPublished({...creator, kind: 'person', name: 'A band'})).toThrow('missing: firstName')
   expect(() => toPublished(drafts.get('drafts.memo1') as never)).toThrow("can't be published")
 })
 

@@ -11,7 +11,7 @@ const REQUIRED: Record<string, string[]> = {
   session: ['title', 'date'],
   media: ['title', 'category'],
   category: ['name'],
-  creator: ['name'],
+  creator: ['firstName'],
   person: ['firstName'],
   location: ['place'],
 }
@@ -59,7 +59,9 @@ export async function collectDrafts(
 /** The published version of a draft, without the notes that only matter during review. */
 export function toPublished(draft: SanityDocument): PublishedDocument {
   if (!PUBLISHABLE.includes(draft._type)) throw new Error(`A ${draft._type} can't be published.`)
-  const missing = REQUIRED[draft._type].filter((field) => !draft[field])
+  const isGroup = draft._type === 'creator' && draft.kind === 'group'
+  const required = isGroup ? ['name'] : REQUIRED[draft._type]
+  const missing = required.filter((field) => !draft[field])
   if (missing.length) throw new Error(`The ${draft._type} is missing: ${missing.join(', ')}.`)
   const {_rev, _updatedAt, reviewReasons, ...rest} = draft
   return {
