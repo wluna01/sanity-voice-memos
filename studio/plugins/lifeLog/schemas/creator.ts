@@ -1,6 +1,6 @@
 import {UsersIcon} from '@sanity/icons/Users'
 import {defineField, defineType, type SanityDocument} from 'sanity'
-import {displayName, personNameFields} from '../names'
+import {displayName, nameFieldset, personNameFields} from '../names'
 import {linkedList} from '../LinkedList'
 
 const isGroup = (document?: SanityDocument) => document?.kind === 'group'
@@ -9,9 +9,12 @@ export const creator = defineType({
   name: 'creator',
   title: 'Creator',
   type: 'document',
+  // The name already shows above the form and in its own field.
+  __experimental_formPreviewTitle: false,
   icon: UsersIcon,
   description: 'A director, author, studio or anyone else who makes things.',
   renderMembers: (members) => [...members, linkedList('media', 'Activities')],
+  fieldsets: [nameFieldset],
   fields: [
     defineField({
       name: 'kind',

@@ -59,12 +59,20 @@ function studio(...answers: unknown[]) {
     agent: {action: {prompt}},
   } as unknown as SanityClient
   const transcript = () => store.get(id)!
+  const of = (type: string) => [...store.values()].filter((doc) => doc._type === type)
+  // An entry about an activity has no name of its own.
+  const activities = () =>
+    of('session').map(({media, title}) => {
+      expect(title).toBeUndefined()
+      return store.get(`drafts.${(media as {_ref: string})._ref}`)?.title
+    })
   return {
     memoPrompts,
+    activities,
     transcript,
     categories,
     findings: () => transcript().findings as Finding[],
-    of: (type: string) => [...store.values()].filter((doc) => doc._type === type),
+    of,
     run: async (status: string) => {
       store.set(id, {...transcript(), status})
       await processTranscript(client, id)
@@ -100,7 +108,7 @@ test('what was checked is created without reading the memo again, and is not ask
   fake.categories.unshift({_id: 'art', name: 'Art gallery', sittings: 'one'})
   await fake.run('ready')
   expect(fake.memoPrompts).toHaveLength(1)
-  expect(fake.of('session').map(({title}) => title)).toEqual(['Emma', 'Jaws'])
+  expect(fake.activities()).toEqual(['Emma', 'Jaws'])
   expect(fake.of('media').map(({category}) => (category as {_ref: string})._ref)).toEqual(['museum', 'museum'])
   expect(fake.of('session')[0].reviewReasons).toEqual(['No duration was mentioned.'])
   await fake.run('ready')
@@ -112,7 +120,7 @@ test('something marked as wrong is never created', async () => {
   await fake.run('read')
   for (const wrong of ['Jaws', 'Robin', 'Blue Door']) fake.judge(wrong, 'wrong')
   await fake.run('ready')
-  expect(fake.of('session').map(({title}) => title)).toEqual(['Emma'])
+  expect(fake.activities()).toEqual(['Emma'])
   expect(fake.of('person')).toEqual([])
   expect(fake.of('location')).toEqual([])
   expect(fake.of('session')[0]).not.toHaveProperty('people')
