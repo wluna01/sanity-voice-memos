@@ -41,7 +41,7 @@ export const transcript = defineType({
       title: 'What I understood',
       type: 'array',
       description:
-        'Nothing has been created yet. Check what is right, use the pencil to say what should change, and the X to leave something out. Anything you don’t mark counts as right.',
+        'Nothing has been created yet. Check what is right, use the pencil to say what should change, and the X to leave something out. Anything you don’t mark counts as right. Then press Create entries, which uses your answers.',
       of: [
         defineArrayMember({
           name: 'finding',

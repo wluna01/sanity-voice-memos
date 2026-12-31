@@ -11,7 +11,7 @@ const hasFindings = (draft: SanityDocument | null) =>
 /** The main button. It first has the memo read, then creates the entries from what you checked. */
 export const CreateEntries: DocumentActionComponent = (props) => {
   const {draft} = props
-  const {send, sending} = useMarkReady(props.draft, props.onComplete)
+  const {send, busy} = useMarkReady(props.draft, props.onComplete)
   const status = draft?.status
   const reading = status === 'read' || status === 'reading'
   const creating = status === 'ready' || status === 'processing'
@@ -26,7 +26,15 @@ export const CreateEntries: DocumentActionComponent = (props) => {
     }
   }
   const create = creating || status === 'check' || status === 'error'
-  if (sending || ((reading || creating) && !stalled)) {
+  if (busy === 'saving') {
+    return {
+      label: 'Saving…',
+      icon: SparklesIcon,
+      disabled: true,
+      title: 'Starts by itself once your changes are saved.',
+    }
+  }
+  if (busy || ((reading || creating) && !stalled)) {
     return {
       label: create ? 'Creating entries…' : 'Reading…',
       icon: SparklesIcon,
@@ -46,7 +54,7 @@ export const CreateEntries: DocumentActionComponent = (props) => {
       : stalled
         ? 'This is taking too long. Check that the function is deployed.'
         : create
-          ? 'Drafts an entry for each thing listed, except what you marked with an X.'
+          ? 'Drafts an entry for each thing listed, with your changes. Leaves out what has an X.'
           : 'Lists what it understood for you to check. Creates nothing yet.',
     onHandle: () => send(create ? 'ready' : 'read'),
   }
@@ -54,25 +62,26 @@ export const CreateEntries: DocumentActionComponent = (props) => {
 
 /** In the menu, for after the transcript has been corrected. Your earlier answers are kept. */
 export const ReadAgain: DocumentActionComponent = (props) => {
-  const {send, sending} = useMarkReady(props.draft, props.onComplete)
+  const {send, busy} = useMarkReady(props.draft, props.onComplete)
   if (props.draft?.status !== 'done' && props.draft?.status !== 'check') return null
   return {
-    label: 'Read the transcript again',
+    label: 'Redo the list (optional)',
     icon: RefreshIcon,
-    disabled: sending,
-    title: 'For after you changed the text. What you already marked is kept.',
+    disabled: busy !== null,
+    title:
+      'Reads the transcript again. Only needed if you changed its text. Your answers are kept.',
     onHandle: () => send('read'),
   }
 }
 
 /** In the menu, for making entries again that you deleted. It uses what you already checked. */
 export const CreateAgain: DocumentActionComponent = (props) => {
-  const {send, sending} = useMarkReady(props.draft, props.onComplete)
+  const {send, busy} = useMarkReady(props.draft, props.onComplete)
   if (props.draft?.status !== 'done') return null
   return {
     label: 'Create entries again',
     icon: RefreshIcon,
-    disabled: sending,
+    disabled: busy !== null,
     title: 'Entries you already have are left as they are.',
     onHandle: () => send(hasFindings(props.draft) ? 'ready' : 'read'),
   }

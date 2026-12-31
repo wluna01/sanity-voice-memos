@@ -6,7 +6,7 @@ import {useMarkReady} from './useMarkReady'
 /** Offers the date said in the memo when it is not the recording date that was filled in. */
 export function StatedDate({value}: StringInputProps) {
   const document = useFormValue([]) as SanityDocument
-  const {send, sending} = useMarkReady(document)
+  const {send, busy} = useMarkReady(document)
   const recordedOn = document.recordedOn as string | undefined
   if (!value) return null
 
@@ -22,8 +22,8 @@ export function StatedDate({value}: StringInputProps) {
             fontSize={1}
             padding={2}
             mode="ghost"
-            text={`Use ${shortDate(value)} and read again`}
-            disabled={sending}
+            text={busy ? 'Saving…' : `Use ${shortDate(value)} and redo the list`}
+            disabled={busy !== null}
             onClick={() => send('read', {recordedOn: value})}
           />
         </Flex>
