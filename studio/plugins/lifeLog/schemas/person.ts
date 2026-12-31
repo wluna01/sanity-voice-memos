@@ -1,5 +1,6 @@
 import {UserIcon} from '@sanity/icons/User'
 import {defineArrayMember, defineField, defineType} from 'sanity'
+import {displayName} from '../names'
 
 export const person = defineType({
   name: 'person',
@@ -32,7 +33,7 @@ export const person = defineType({
   preview: {
     select: {firstName: 'firstName', lastName: 'lastName', context: 'context'},
     prepare: ({firstName, lastName, context}) => ({
-      title: [firstName, lastName].filter(Boolean).join(' ') || 'Unnamed',
+      title: displayName({firstName, lastName}),
       subtitle: context,
     }),
   },
