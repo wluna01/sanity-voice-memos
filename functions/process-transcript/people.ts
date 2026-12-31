@@ -1,4 +1,4 @@
-import {normalize, sameText} from './text'
+import {containsPhrase, normalize, sameText} from './text'
 import type {KnownPerson, MentionedPerson} from './types'
 
 export const fullName = (person: {firstName?: string | null; lastName?: string | null}) =>
@@ -53,8 +53,10 @@ export function resolvePerson(mentioned: MentionedPerson, people: KnownPerson[])
 
   if (match && !couldBe.some((person) => person !== match)) {
     let reason: string | null = null
-    if (!sameName.includes(match)) reason = `Took "${mentioned.heardAs}" to be ${described(match)}.`
-    else if (sameName.length > 1) {
+    // "My girlfriend" needs no check when that is how the known person is described.
+    const byRelationship = containsPhrase(match.context ?? '', mentioned.heardAs.replace(/^(my|our)\s+/i, ''))
+    if (!sameName.includes(match) && !byRelationship) reason = `Took "${mentioned.heardAs}" to be ${described(match)}.`
+    else if (sameName.includes(match) && sameName.length > 1) {
       const others = sameName.filter((person) => person !== match).map(described)
       reason = `Took "${mentioned.heardAs}" to be ${described(match)}, not ${others.join(' or ')}.`
     }
