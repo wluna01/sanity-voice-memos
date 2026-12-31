@@ -1,5 +1,6 @@
 import {afterEach, expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
+import {findBook, findShow, personCredit} from './catalogs'
 import {onlyMissing, readDetails, wanted} from './details'
 import {fillDetails} from './lookup'
 import {processTranscript} from './process'
@@ -223,4 +224,31 @@ test('a new transcript gets its details in the same run', async () => {
   expect(of('creator')).toBeDefined()
   // The runtime is known now, so there is no need to ask how long it took.
   expect(of('session').reviewReasons).toEqual([])
+})
+
+test('books and shows are looked up in their own catalogs, and two authors leave a gap', async () => {
+  const docs = [
+    {title: 'Emma', author_name: ['Jane Austen', 'A Translator'], first_publish_year: 1816},
+    {title: 'Emma', author_name: ['Jane Austen'], first_publish_year: 1815},
+    {title: 'Emma and more', author_name: ['Someone Else'], first_publish_year: 1900},
+  ]
+  const get = vi.fn(async (_url: string) => Response.json({docs}))
+  vi.stubGlobal('fetch', get)
+  expect(await findBook('Emma')).toEqual({
+    released: {year: 1815},
+    credits: [{kind: 'person', firstName: 'Jane', lastName: 'Austen'}],
+  })
+  docs.push({title: 'Emma', author_name: ['Someone Else'], first_publish_year: 1950})
+  expect(await findBook('Emma')).toBeNull()
+
+  const show = {name: 'Emma', premiered: '2009-10-04', averageRuntime: 60}
+  const shows = [{show}, {show: {...show, premiered: '1972-07-20'}}]
+  vi.stubGlobal('fetch', async () => Response.json(shows))
+  expect(await findShow('Emma')).toBeNull()
+  expect(await findShow('Emma', 2009)).toEqual({released: {year: 2009, month: 10, day: 4}, runtimeMinutes: 60})
+})
+
+test('a surname keeps its particle', () => {
+  expect(personCredit('Anna B. de la Example')).toMatchObject({firstName: 'Anna B.', lastName: 'de la Example'})
+  expect(personCredit('Mononym')).toMatchObject({firstName: 'Mononym', lastName: null})
 })

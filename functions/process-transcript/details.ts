@@ -1,6 +1,6 @@
 import {DRAFT, baseId, collapse, link, makeId} from './documents'
 import {isObject, items, list, positive, text, type Raw} from './parse'
-import {normalize, sameText} from './text'
+import {normalize, sameText, withoutAccents} from './text'
 import {PLACE_KINDS, type Doc, type KnownCategory, type KnownCreator, type KnownLocation} from './types'
 
 /** Shown on the activity or place with where each fact came from. */
@@ -41,7 +41,7 @@ export interface Found {
   created: Doc[]
 }
 
-const isEmpty = (value: unknown) =>
+export const isEmpty = (value: unknown) =>
   value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)
 
 export function categoryOf(doc: Doc, categories: KnownCategory[]) {
@@ -127,9 +127,7 @@ function placeDetails(raw: unknown) {
 
 /** Names compare without accents, since those are often dropped. */
 const creatorKey = ({firstName, lastName, name, kind}: Omit<KnownCreator, '_id'>) =>
-  normalize((kind === 'group' ? name : [firstName, lastName].filter(Boolean).join(' ')) ?? '')
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
+  withoutAccents((kind === 'group' ? name : [firstName, lastName].filter(Boolean).join(' ')) ?? '')
 
 function parseCreator(raw: Raw): Omit<KnownCreator, '_id'> | null {
   const name = text(raw.name)

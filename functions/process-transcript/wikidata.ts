@@ -1,3 +1,4 @@
+import {personCredit} from './catalogs'
 import {isObject, list, type Raw} from './parse'
 import {sameText} from './text'
 
@@ -46,8 +47,8 @@ interface Entity {
   claims: Raw
 }
 
-async function call(params: Record<string, string>, get: typeof fetch): Promise<Raw> {
-  const response = await get(`${API}?${new URLSearchParams({...params, format: 'json', formatversion: '2'})}`, {
+async function call(params: Record<string, string>): Promise<Raw> {
+  const response = await fetch(`${API}?${new URLSearchParams({...params, format: 'json', formatversion: '2'})}`, {
     headers: {'User-Agent': USER_AGENT},
     signal: AbortSignal.timeout(TIMEOUT),
   })
@@ -57,11 +58,10 @@ async function call(params: Record<string, string>, get: typeof fetch): Promise<
   return body
 }
 
-async function entities(ids: string[], get: typeof fetch): Promise<Entity[]> {
+async function entities(ids: string[]): Promise<Entity[]> {
   if (!ids.length) return []
   const body = await call(
     {action: 'wbgetentities', ids: ids.join('|'), props: 'labels|aliases|claims', languages: 'en|mul'},
-    get,
   )
   return Object.values(isObject(body.entities) ? body.entities : {})
     .filter(isObject)
@@ -133,17 +133,16 @@ function runtime(entity: Entity) {
 }
 
 /** Facts about a work in the same form as the AI's answer, or null if it can't be pinned down. */
-export async function findWork(work: Work, get: typeof fetch = fetch): Promise<Raw | null> {
-  const maker = MAKERS[work.role.trim().toLowerCase()]
+export async function findWork(work: Work): Promise<Raw | null> {
+  const maker = MAKERS[work.role]
   if (!maker || (work.role === 'creator' && !work.episodes)) return null
   const search = await call(
     {action: 'wbsearchentities', search: work.title, language: 'en', type: 'item', limit: '10'},
-    get,
   )
   const ids = list(search.search)
     .filter(isObject)
     .map((hit) => String(hit.id))
-  const fits = (await entities(ids, get)).filter(
+  const fits = (await entities(ids)).filter(
     (entity) =>
       names(entity).some((name) => sameText(name, work.title)) &&
       has(entity, maker) &&
@@ -154,16 +153,14 @@ export async function findWork(work: Work, get: typeof fetch = fetch): Promise<R
   )
   if (fits.length !== 1) return null
   const [found] = fits
-  const makers = await entities(linked(found, maker).slice(0, 4), get)
+  const makers = await entities(linked(found, maker).slice(0, 4))
   return {
     released: released(found),
     credits: makers.flatMap((entity): Raw[] => {
       const name = nameOf(entity)
       if (!name) return []
       if (!linked(entity, INSTANCE_OF).includes(HUMAN)) return [{kind: 'group', name}]
-      const words = name.split(/\s+/)
-      const lastName = words.length > 1 ? words.pop() : null
-      return [{kind: 'person', firstName: words.join(' '), lastName}]
+      return [personCredit(name)]
     }),
     runtimeMinutes: runtime(found),
   }

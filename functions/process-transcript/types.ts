@@ -20,6 +20,8 @@ export interface Extracted {
   title: string
   /** The title as it was transcribed, which may be a mishearing. */
   titleAsHeard: string | null
+  /** The set, such as a trilogy, that was split into separate works. */
+  partOf: string | null
   /** The AI's label for a known category. With no category at all, the entry is an occasion with no activity. */
   category: string | null
   /** A name, for when no known category fits. */
