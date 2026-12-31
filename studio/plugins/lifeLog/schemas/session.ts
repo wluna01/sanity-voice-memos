@@ -9,6 +9,14 @@ export const session = defineType({
   icon: CalendarIcon,
   description: 'One time you did something. Watching a film twice makes two entries.',
   fields: [
+    defineField({
+      name: 'reviewReasons',
+      title: 'Check before publishing',
+      type: 'array',
+      of: [defineArrayMember({type: 'string'})],
+      description: 'Cleared when you publish.',
+      hidden: ({value}) => !value?.length,
+    }),
     defineField({name: 'title', type: 'string', validation: (rule) => rule.required()}),
     defineField({
       name: 'media',
@@ -22,6 +30,14 @@ export const session = defineType({
       name: 'thoughts',
       type: 'thoughts',
       description: 'How you felt at the time. Your exact words from the memo are marked as quotes.',
+    }),
+    defineField({
+      name: 'thoughtsByAi',
+      title: 'Summary written by AI',
+      type: 'boolean',
+      description: 'The quotes are checked against the transcript. The words around them are not.',
+      readOnly: true,
+      hidden: ({value}) => !value,
     }),
     defineField({
       name: 'minutes',

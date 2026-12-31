@@ -1,5 +1,6 @@
 import {definePlugin} from 'sanity'
 import {structureTool} from 'sanity/structure'
+import {PublishWithLinked} from './PublishWithLinked'
 import {category} from './schemas/category'
 import {media} from './schemas/media'
 import {creator, location, person} from './schemas/names'
@@ -17,6 +18,8 @@ export const lifeLog = definePlugin({
     actions: (actions, {schemaType}) =>
       schemaType === 'transcript'
         ? actions.filter(({action}) => action !== 'publish' && action !== 'schedule')
-        : actions,
+        : schemaType === 'session' || schemaType === 'media'
+          ? actions.map((action) => (action.action === 'publish' ? PublishWithLinked : action))
+          : actions,
   },
 })

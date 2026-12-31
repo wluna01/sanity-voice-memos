@@ -1,0 +1,85 @@
+import type {SanityClient} from '@sanity/client'
+import {buildPlan} from './build'
+import {parseEntries} from './parse'
+import {EXTRACT} from './prompts'
+import type {Existing} from './types'
+
+const EXISTING = `{
+  "media": *[_type == "media"]{_id, title, type, runtimeMinutes},
+  "people": *[_type == "person"]{_id, name},
+  "locations": *[_type == "location"]{_id, place},
+  "sessions": *[_type == "session"]{_id, title, date, "media": media._ref}
+}`
+
+interface TranscriptDoc {
+  _id: string
+  _rev: string
+  text?: string
+  recordedOn?: string
+  status?: string
+}
+
+const isConflict = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 409
+
+function ask(client: SanityClient, instruction: string, instructionParams: Record<string, string>) {
+  return client.agent.action.prompt({instruction, instructionParams, format: 'json', temperature: 0})
+}
+
+export async function processTranscript(client: SanityClient, id: string): Promise<void> {
+  const doc = await client.fetch<TranscriptDoc | null>(
+    '*[_id == $id][0]{_id, _rev, text, recordedOn, status}',
+    {id},
+  )
+  if (doc?.status !== 'ready') return
+
+  // Claim the transcript. If another run got there first the revision has changed, and this one stops.
+  try {
+    await client.patch(id).ifRevisionId(doc._rev).set({status: 'processing'}).unset(['error']).commit()
+  } catch (error) {
+    if (isConflict(error)) return
+    throw error
+  }
+
+  try {
+    const {text, recordedOn} = doc
+    if (!text?.trim()) throw new Error('Paste the transcript text first.')
+    if (!recordedOn) throw new Error('Set the recording date first.')
+
+    const existing = await client.fetch<Existing>(EXISTING)
+    const names = (values: (string | undefined)[]) => [...new Set(values.filter(Boolean))].join('\n') || '(none)'
+    const weekday = new Date(`${recordedOn}T00:00:00Z`).toLocaleDateString('en-US', {
+      weekday: 'long',
+      timeZone: 'UTC',
+    })
+    const entries = parseEntries(
+      await ask(client, EXTRACT, {
+        recordedOn: `${weekday} ${recordedOn}`,
+        people: names(existing.people.map((p) => p.name)),
+        transcript: text,
+      }),
+    )
+
+    const plan = buildPlan({
+      transcript: {_id: id, text, recordedOn},
+      entries,
+      existing,
+    })
+
+    const transaction = client.transaction()
+    for (const planned of plan.docs) transaction.createIfNotExists(planned)
+    transaction.patch(id, (patch) =>
+      patch.set({
+        status: 'done',
+        processedAt: new Date().toISOString(),
+        entries: plan.sessionIds.map((_ref) => ({_key: _ref, _type: 'reference', _ref, _weak: true})),
+      }),
+    )
+    await transaction.commit()
+    console.log(`Created ${plan.docs.length} drafts for ${plan.sessionIds.length} entries.`)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(message)
+    await client.patch(id).set({status: 'error', error: message}).commit()
+  }
+}

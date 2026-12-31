@@ -1,0 +1,166 @@
+import {expect, test, vi} from 'vitest'
+import type {SanityClient} from '@sanity/client'
+import {MEDIA_TYPES as STUDIO_TYPES} from '../../studio/plugins/lifeLog/mediaTypes'
+import {collectDrafts, toPublished} from '../../studio/plugins/lifeLog/linkedDrafts'
+import {buildPlan} from './build'
+import {parseEntries} from './parse'
+import {processTranscript} from './process'
+import {containsPhrase} from './text'
+import {MEDIA_TYPES, type Doc, type Existing} from './types'
+
+const MEMO =
+  "So last night I finally saw Dune Part Two with Sam. I kept checking my watch in the second hour, but I'd see it again on the biggest screen I can find."
+
+const nothing: Existing = {media: [], people: [], locations: [], sessions: []}
+const transcript = {_id: 'drafts.memo1', text: MEMO, recordedOn: '2026-12-30'}
+
+const dune = {
+  title: 'Dune: Part Two',
+  titleAsHeard: 'Dune Part Two',
+  type: 'movie',
+  date: '2026-12-29',
+  dateIsCertain: true,
+  minutes: 166,
+  people: ['Sam'],
+  thoughts: [
+    {text: 'Loved it but found it long:', quote: false},
+    {text: 'I kept checking my watch in the second hour', quote: true},
+    {text: '.', quote: false},
+  ],
+  doubts: [],
+}
+const sam = {_id: 'sam', name: 'Sam'}
+
+function plan(entry: object, existing: Existing = nothing) {
+  const result = buildPlan({transcript, entries: parseEntries({entries: [entry]}), existing})
+  const session = result.docs.find((doc) => doc._type === 'session')!
+  return {...result, session, reasons: session.reviewReasons as string[]}
+}
+
+test('the function and the studio list the same types', () => {
+  expect(STUDIO_TYPES.map((type) => type.value)).toEqual([...MEDIA_TYPES])
+})
+
+test('quotes match on words, ignoring case, spacing and punctuation', () => {
+  expect(containsPhrase(MEMO, 'i kept checking my watch in the second hour!')).toBe(true)
+  expect(containsPhrase(MEMO, 'I’d see it again')).toBe(true)
+  expect(containsPhrase(MEMO, 'kept checking my phone')).toBe(false)
+  expect(containsPhrase(MEMO, 'ept checking')).toBe(false)
+  expect(containsPhrase(MEMO, '...')).toBe(false)
+})
+
+test('a clear entry has nothing to check, and every document is a draft', () => {
+  const {docs, reasons} = plan(dune, {...nothing, people: [sam]})
+  expect(reasons).toEqual([])
+  expect(docs.map((doc) => doc._type).sort()).toEqual(['media', 'session'])
+  expect(docs.every((doc) => doc._id.startsWith('drafts.'))).toBe(true)
+})
+
+test('quotes are marked inline with sensible spacing', () => {
+  const [block] = plan(dune).session.thoughts as {children: {text: string; marks: string[]}[]}[]
+  expect(block.children.map((span) => span.text).join('')).toBe(
+    'Loved it but found it long: I kept checking my watch in the second hour.',
+  )
+  expect(block.children.filter((span) => span.marks.includes('quote')).map((span) => span.text)).toEqual([
+    'I kept checking my watch in the second hour',
+  ])
+})
+
+test('an invented quote is flagged and not shown as a quote', () => {
+  const {session, reasons} = plan({...dune, thoughts: [{text: 'the best film ever', quote: true}]})
+  expect(reasons).toContain('Not an exact quote: "the best film ever".')
+  expect(JSON.stringify(session.thoughts)).not.toContain('"quote"')
+})
+
+test('problems are given as reasons', () => {
+  const reasonsFor = (changes: object) => plan({...dune, ...changes}, {...nothing, people: [sam]}).reasons
+  expect(reasonsFor({date: '2027-01-02'})).toEqual(['The date is after the recording.'])
+  expect(reasonsFor({date: '2026-02-30'})).toEqual(['The date is missing.'])
+  expect(reasonsFor({dateIsCertain: false})).toEqual(['The date is a guess.'])
+  expect(reasonsFor({minutes: null})).toEqual(['No duration was mentioned.'])
+  expect(reasonsFor({titleAsHeard: 'June'})).toEqual(['The title was not found in the transcript.'])
+  expect(reasonsFor({people: ['Alex']})).toEqual(['"Alex" is a new person.'])
+  expect(reasonsFor({doubts: ['Not sure.']})).toEqual(['Not sure.'])
+})
+
+test('known activities are reused, and a repeat on the same date is flagged', () => {
+  const existing = {
+    ...nothing,
+    people: [sam],
+    media: [{_id: 'dune2', title: 'Dune: Part Two', type: 'movie', runtimeMinutes: 166}],
+    sessions: [{_id: 'old', title: 'Dune', date: '2026-12-29', media: 'dune2'}],
+  }
+  const {docs, session, reasons} = plan({...dune, minutes: null}, existing)
+  expect(docs).toHaveLength(1)
+  expect(session.media).toEqual({_type: 'reference', _ref: 'dune2'})
+  expect(reasons).toEqual(['There is already an entry for this on the same date.'])
+})
+
+test('running a transcript again leaves reviewed entries alone', () => {
+  const first = plan(dune)
+  const published = first.docs.map((doc) => ({...doc, _id: doc._id.replace('drafts.', '')}))
+  const of = (type: string) => published.filter((doc) => doc._type === type) as never[]
+  const second = buildPlan({
+    transcript,
+    entries: parseEntries({entries: [dune]}),
+    existing: {...nothing, media: of('media'), people: of('person'), sessions: of('session')},
+  })
+  expect(second.docs).toEqual([])
+  expect(second.sessionIds).toEqual(first.sessionIds)
+})
+
+test('publishing an entry includes what it links to, but never the transcript', async () => {
+  const {docs, session} = plan(dune)
+  const drafts = new Map<string, Doc>(docs.map((doc) => [doc._id, doc]))
+  drafts.set('drafts.memo1', {_id: 'drafts.memo1', _type: 'transcript', text: MEMO})
+  const found = await collectDrafts(session._id.replace('drafts.', ''), async (id) => drafts.get(id) as never)
+  expect(found.map((doc) => doc._type)).toEqual(['media', 'person', 'session'])
+  const published = toPublished(found[2])
+  expect(published._id).not.toContain('drafts.')
+  expect(published).not.toHaveProperty('reviewReasons')
+  expect(published.media).toEqual({_type: 'reference', _ref: toPublished(found[0])._id})
+  expect(published.transcript).toMatchObject({_weak: true})
+  expect(() => toPublished(drafts.get('drafts.memo1') as never)).toThrow("can't be published")
+})
+
+function fakeClient(doc: object, answer: unknown) {
+  const patches: Record<string, unknown>[] = []
+  const created: Doc[] = []
+  const patch = {
+    ifRevisionId: () => patch,
+    unset: () => patch,
+    set: (values: Record<string, unknown>) => (patches.push(values), patch),
+    commit: async () => undefined,
+  }
+  const transaction = {
+    createIfNotExists: (value: Doc) => created.push(value),
+    patch: (_id: string, build: (p: typeof patch) => unknown) => build(patch),
+    commit: async () => undefined,
+  }
+  const prompt = vi.fn(async () => answer)
+  const client = {
+    fetch: async (query: string) => (query.startsWith('*') ? doc : nothing),
+    patch: () => patch,
+    transaction: () => transaction,
+    agent: {action: {prompt}},
+  } as unknown as SanityClient
+  return {client, prompt, created, statuses: () => patches.map((values) => values.status), patches}
+}
+
+test('a ready transcript is claimed, read and marked done', async () => {
+  const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {entries: [dune]})
+  await processTranscript(fake.client, 'drafts.memo1')
+  expect(fake.statuses()).toEqual(['processing', 'done'])
+  expect(fake.created.map((doc) => doc._type).sort()).toEqual(['media', 'person', 'session'])
+})
+
+test('a transcript that is not ready is ignored, and a bad answer is reported', async () => {
+  const idle = fakeClient({...transcript, _rev: 'a', status: 'done'}, {})
+  await processTranscript(idle.client, 'drafts.memo1')
+  expect(idle.prompt).not.toHaveBeenCalled()
+
+  const bad = fakeClient({...transcript, _rev: 'a', status: 'ready'}, 'sorry')
+  await processTranscript(bad.client, 'drafts.memo1')
+  expect(bad.statuses()).toEqual(['processing', 'error'])
+  expect(bad.created).toEqual([])
+})
