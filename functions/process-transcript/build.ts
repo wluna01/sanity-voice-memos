@@ -1,29 +1,8 @@
-import {createHash} from 'node:crypto'
+import {DRAFT, baseId, collapse, link, makeId} from './documents'
 import {containsPhrase, normalize, sameText} from './text'
 import {personKey, resolvePerson} from './people'
 import {findCategory} from './categories'
 import type {Doc, Existing, Extracted, MentionedPerson} from './types'
-
-const DRAFT = 'drafts.'
-export const baseId = (id: string) => (id.startsWith(DRAFT) ? id.slice(DRAFT.length) : id)
-
-// IDs are derived from the content, so running a transcript twice can't create the same thing twice.
-const makeId = (type: string, ...parts: (string | number | null)[]) =>
-  `${type}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)}`
-
-/** One item per document, whether it exists as a draft, a published document or both. */
-export function collapse<T extends {_id: string}>(docs: T[]): (T & {published: boolean})[] {
-  const byId = new Map<string, T & {published: boolean}>()
-  for (const doc of docs) {
-    const _id = baseId(doc._id)
-    const isDraft = doc._id !== _id
-    const seen = byId.get(_id)
-    // The draft holds the newest edits, so its values win.
-    if (!seen) byId.set(_id, {...doc, _id, published: !isDraft})
-    else byId.set(_id, {...(isDraft ? doc : seen), _id, published: seen.published || !isDraft})
-  }
-  return [...byId.values()]
-}
 
 function isRealDate(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
@@ -41,6 +20,9 @@ export function titleFrom(entries: Extracted[]): string | null {
   const more = titles.length - 3
   return titles.slice(0, 3).join(', ') + (more > 0 ? ` and ${more} more` : '')
 }
+
+/** Dropped again if the length turns up when the activity's details are filled in. */
+export const NO_DURATION = 'No duration was mentioned.'
 
 export interface Transcript {
   _id: string
@@ -75,12 +57,6 @@ export function buildPlan(options: {
   const locations = collapse(existing.locations)
   const sessions = collapse(existing.sessions)
 
-  /** Drafts may only point at unpublished documents weakly; publishing makes the link strong. */
-  const link = (type: string, id: string, published: boolean) => ({
-    _type: 'reference',
-    _ref: id,
-    ...(published ? {} : {_weak: true, _strengthenOnPublish: {type}}),
-  })
   const keyed = <T extends {_ref: string}>(refs: T[]) =>
     [...new Map(refs.map((ref) => [ref._ref, ref])).values()].map((ref) => ({...ref, _key: ref._ref}))
 
@@ -181,7 +157,7 @@ export function buildPlan(options: {
     // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
     const inOneGo = sittings === undefined || sittings === 'one'
     if (inOneGo && entry.progress === null && !minutes && !entry.partOf && !runtime) {
-      reasons.push('No duration was mentioned.')
+      reasons.push(NO_DURATION)
     }
 
     // Thoughts: a phrase is only marked as a quote if it really is in the transcript

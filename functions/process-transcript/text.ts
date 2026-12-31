@@ -15,6 +15,12 @@ export function normalize(text: string): string {
     .replace(/\b(?:[1-9]|10)(?:st|nd|rd|th)\b/g, (word) => ORDINALS[word] ?? word)
 }
 
+/** For names, which often lose their accents. */
+export const withoutAccents = (text: string) =>
+  normalize(text)
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+
 /** True if the phrase appears in the text as whole words. */
 export function containsPhrase(text: string, phrase: string): boolean {
   const needle = normalize(phrase)

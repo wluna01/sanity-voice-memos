@@ -14,8 +14,8 @@ const MEMO =
 
 const nothing: Existing = {
   categories: [
-    {_id: 'film', name: 'Film', sittings: 'one'},
-    {_id: 'book', name: 'Book', sittings: 'several'},
+    {_id: 'film', name: 'Film', sittings: 'one', madeBy: 'director'},
+    {_id: 'book', name: 'Book', sittings: 'several', madeBy: 'author'},
     {_id: 'museum', name: 'Museum', sittings: 'one'},
     {_id: 'gym', name: 'Gym', sittings: 'several'},
   ],
@@ -23,6 +23,7 @@ const nothing: Existing = {
   people: [],
   locations: [],
   sessions: [],
+  creators: [],
 }
 const transcript = {_id: 'drafts.memo1', text: MEMO, recordedOn: '2026-12-30'}
 

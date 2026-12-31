@@ -1,3 +1,18 @@
+/** The kinds a location can have in the studio. */
+export const PLACE_KINDS = [
+  'city',
+  'neighborhood',
+  'theater',
+  'venue',
+  'museum',
+  'restaurant',
+  'bar',
+  'shop',
+  'park',
+  'home',
+  'other',
+] as const
+
 export const PROGRESS = ['mentioned', 'started', 'ongoing', 'finished'] as const
 export type Progress = (typeof PROGRESS)[number]
 
@@ -19,6 +34,8 @@ export interface Extracted {
   /** Keys of people in the answer's own list. */
   people: string[]
   location: string | null
+  /** What the memo says that helps to identify the work or place. Used for the look-up, never saved. */
+  clues: string | null
   thoughts: {text: string; quote: boolean}[]
   doubts: string[]
 }
@@ -27,6 +44,8 @@ export interface KnownCategory {
   _id: string
   name?: string
   sittings?: 'one' | 'several' | 'episodes'
+  /** The role of whoever makes it, such as director. Empty for places and the like. */
+  madeBy?: string
 }
 
 export interface KnownPerson {
@@ -35,6 +54,20 @@ export interface KnownPerson {
   lastName?: string
   context?: string
   otherSpellings?: string[]
+}
+
+export interface KnownCreator {
+  _id: string
+  kind?: 'person' | 'group'
+  firstName?: string
+  lastName?: string
+  name?: string
+}
+
+export interface KnownLocation {
+  _id: string
+  place?: string
+  city?: string
 }
 
 export interface MentionedPerson {
@@ -51,7 +84,8 @@ export interface Existing {
   media: {_id: string; title?: string; category?: string; runtimeMinutes?: number}[]
   categories: KnownCategory[]
   people: KnownPerson[]
-  locations: {_id: string; place?: string}[]
+  locations: KnownLocation[]
+  creators: KnownCreator[]
   sessions: {_id: string; title?: string; date?: string; media?: string}[]
 }
 

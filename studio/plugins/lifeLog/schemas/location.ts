@@ -1,5 +1,6 @@
 import {PinIcon} from '@sanity/icons/Pin'
 import {defineField, defineType} from 'sanity'
+import {lookupFields} from './lookupFields'
 
 const KINDS = [
   {value: 'city', title: 'City'},
@@ -21,6 +22,7 @@ export const location = defineType({
   type: 'document',
   icon: PinIcon,
   fields: [
+    ...lookupFields,
     defineField({name: 'place', type: 'string', validation: (rule) => rule.required()}),
     defineField({name: 'kind', title: 'Kind of place', type: 'string', options: {list: KINDS}}),
     defineField({name: 'city', type: 'string', hidden: ({document}) => document?.kind === 'city'}),

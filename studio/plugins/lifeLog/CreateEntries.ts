@@ -2,16 +2,14 @@ import {CheckmarkIcon} from '@sanity/icons/Checkmark'
 import {RefreshIcon} from '@sanity/icons/Refresh'
 import {SparklesIcon} from '@sanity/icons/Sparkles'
 import {useToast} from '@sanity/ui/toast'
-import {useEffect, useState} from 'react'
+import {useState} from 'react'
 import {
   type DocumentActionComponent,
   type DocumentActionProps,
   type SanityDocument,
   useClient,
 } from 'sanity'
-
-/** Longer than the function may run (5 minutes), so a run that died can be started again. */
-const STALLED_AFTER = 6 * 60 * 1000
+import {useStalled} from './useStalled'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -50,17 +48,6 @@ function useMarkReady({draft, onComplete}: DocumentActionProps) {
     }
   }
   return {send, sending}
-}
-
-function useStalled(running: boolean, updatedAt: string | undefined) {
-  const [stalledAt, setStalledAt] = useState<string>()
-  useEffect(() => {
-    if (!running || !updatedAt) return undefined
-    const left = Date.parse(updatedAt) + STALLED_AFTER - Date.now()
-    const timer = setTimeout(() => setStalledAt(updatedAt), Math.max(0, left))
-    return () => clearTimeout(timer)
-  }, [running, updatedAt])
-  return running && stalledAt === updatedAt
 }
 
 export const CreateEntries: DocumentActionComponent = (props) => {
