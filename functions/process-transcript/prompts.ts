@@ -18,7 +18,8 @@ Don't make an entry whose only content is private.
 export const EXTRACT = `
 You turn a personal voice memo into entries for a life log. Return JSON only.
 
-The memo was recorded on $recordedOn. Work out "yesterday", "last Friday" and so on from that date.
+The memo was recorded on $recordedOn. Work out "yesterday", "last Friday" and so on from that date,
+even if the speaker says it is another day.
 
 Make one entry for each separate thing the speaker says they did: each film, show, book, game, museum,
 restaurant, date out and so on. Watching the same film on two days is two entries. A book, show or game the
@@ -36,7 +37,13 @@ them, opening with a short piece that says so, such as "About the trilogy as a w
 is open-ended, or one where you can't tell which works are meant: make one entry with the name as given, and say
 so in "doubts". A TV show is one work, whatever number of seasons.
 ${LEAVE_OUT}
-Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
+Return {"statedDate": ..., "people": [...], "entries": [...]}.
+
+"statedDate" is the day the speaker says it is while recording, as YYYY-MM-DD, such as from "it's March 3rd" or
+from a date given as the memo's heading. If they leave out the year, use the latest one that isn't after the
+recording date. null if they don't say. A date on which something else happened doesn't count.
+
+Every entry has all of these keys:
 - "title": the correct, official title or place name. For an occasion with no named activity, a short plain label.
 - "titleAsHeard": the exact words in the memo that name it, even if misheard. null if it is not named.
 - "partOf": the name of the set this work was split from, as described above. Otherwise null.
@@ -88,7 +95,7 @@ Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
   "match" null. Otherwise []. Don't guess.
 If they are clearly someone new, "match" is null and "couldBe" is [].
 
-If there is nothing to record, return {"people": [], "entries": []}.
+If there is nothing to record, return {"statedDate": null, "people": [], "entries": []}.
 
 What the speaker has already checked in an earlier reading of this memo. It counts for more than your own
 reading. Correct what they call wrong wherever it matters, in the thoughts too, but never inside a quote. Make no

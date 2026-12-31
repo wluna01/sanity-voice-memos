@@ -3,13 +3,8 @@ import type {Settled} from './findings'
 import {containsPhrase, normalize, sameText} from './text'
 import {personKey, resolvePerson} from './people'
 import {findCategory} from './categories'
+import {isRealDate} from './parse'
 import type {Doc, Existing, Extracted, MentionedPerson} from './types'
-
-function isRealDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
-  const parsed = new Date(`${date}T00:00:00Z`)
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date)
-}
 
 /**
  * A title for the transcript, made from its entries. They already leave out private topics, so it does too.
