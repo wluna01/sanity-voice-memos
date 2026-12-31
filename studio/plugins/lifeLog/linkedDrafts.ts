@@ -8,7 +8,7 @@ const DRAFT = 'drafts.'
 const PUBLISHABLE = ['session', 'media', 'category', 'creator', 'person', 'location']
 
 const REQUIRED: Record<string, string[]> = {
-  session: ['title', 'date'],
+  session: ['date'],
   media: ['title', 'category'],
   category: ['name'],
   creator: ['firstName'],
@@ -62,6 +62,7 @@ export function toPublished(draft: SanityDocument): PublishedDocument {
   const isGroup = draft._type === 'creator' && draft.kind === 'group'
   const required = isGroup ? ['name'] : REQUIRED[draft._type]
   const missing = required.filter((field) => !draft[field])
+  if (draft._type === 'session' && !draft.media && !draft.title) missing.push('activity')
   if (missing.length) throw new Error(`The ${draft._type} is missing: ${missing.join(', ')}.`)
   const {_rev, _updatedAt, reviewReasons, lookup, lookupNote, ...rest} = draft
   return {

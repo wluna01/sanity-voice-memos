@@ -24,6 +24,8 @@ export const transcript = defineType({
   name: 'transcript',
   title: 'Transcript',
   type: 'document',
+  // The name already shows above the form and in its own field.
+  __experimental_formPreviewTitle: false,
   icon: DocumentTextIcon,
   description:
     'A pasted voice memo. Always stays a draft, so it can never be read without signing in.',

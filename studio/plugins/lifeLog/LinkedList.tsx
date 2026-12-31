@@ -14,7 +14,7 @@ interface Linked {
 
 // Looked up from the links that already exist, so nothing has to be stored or kept in step.
 const LINKED = `*[_type == $type && references($id)] | order(date desc, title asc) {
-  _id, title, date, progress, year, "thoughts": pt::text(thoughts)
+  _id, "title": coalesce(media->title, title), date, progress, year, "thoughts": pt::text(thoughts)
 }`
 
 const PROGRESS: Record<string, string> = {
@@ -29,6 +29,7 @@ const shorten = (text: string) => (text.length > 140 ? `${text.slice(0, 140).tri
 function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
   const client = useClient({apiVersion: '2025-02-19'})
   const documentId = useFormValue(['_id']) as string | undefined
+  const parent = useFormValue(['_type'])
   const id = documentId && getPublishedId(documentId)
   const [loaded, setLoaded] = useState<{id: string; items: Linked[] | null}>()
 
@@ -89,15 +90,19 @@ function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
         >
           <Stack gap={3}>
             <Text size={1} weight="medium">
-              {type === 'session'
-                ? [item.date ?? 'No date', item.progress && PROGRESS[item.progress]]
-                    .filter(Boolean)
-                    .join(' · ')
-                : [item.title, item.year].filter(Boolean).join(' · ')}
+              {[
+                // On the activity itself, its own name would only repeat.
+                parent !== 'media' && item.title,
+                item.date,
+                item.progress && PROGRESS[item.progress],
+                item.year,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'No date'}
             </Text>
-            {type === 'session' && (
+            {item.thoughts && (
               <Text size={1} muted>
-                {item.thoughts ? shorten(item.thoughts) : item.title}
+                {shorten(item.thoughts)}
               </Text>
             )}
           </Stack>
