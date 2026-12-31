@@ -34,7 +34,11 @@ function studio(...answers: unknown[]) {
     const change = (values: object) => store.set(target, {...store.get(target)!, ...values})
     const patch = {
       ifRevisionId: () => patch,
-      unset: () => patch,
+      unset: (fields: string[]) => {
+        const kept = Object.entries(store.get(target)!).filter(([field]) => !fields.includes(field))
+        store.set(target, Object.fromEntries(kept) as Doc)
+        return patch
+      },
       setIfMissing: (values: object) => (change({...values, ...store.get(target)}), patch),
       set: (values: object) => (change(values), patch),
       commit: async () => undefined,
@@ -42,9 +46,11 @@ function studio(...answers: unknown[]) {
     return patch
   }
   const memoPrompts: string[] = []
+  const recordingDates: string[] = []
   const prompt = vi.fn(async (request: {instructionParams: Record<string, string>}) => {
     if (!request.instructionParams.transcript) return {items: []}
     memoPrompts.push(request.instructionParams.checked)
+    recordingDates.push(request.instructionParams.recordedOn)
     return answers.shift()
   })
   const existing = () => ({categories, media: [], people: [], locations: [], sessions: [], creators: []})
@@ -68,13 +74,14 @@ function studio(...answers: unknown[]) {
     })
   return {
     memoPrompts,
+    recordingDates,
     activities,
     transcript,
     categories,
     findings: () => transcript().findings as Finding[],
     of,
-    run: async (status: string) => {
-      store.set(id, {...transcript(), status})
+    run: async (status: string, values: object = {}) => {
+      store.set(id, {...transcript(), ...values, status})
       await processTranscript(client, id)
     },
     judge: (text: string, verdict: Finding['verdict'], correction?: string) => {
@@ -133,7 +140,7 @@ test('a correction is given to the AI once, and the result is what gets created'
   const extra = {...jaws, title: 'Surprise'}
   const fake = studio(first, {people: first.people, entries: [fixed, extra]})
   await fake.run('read')
-  fake.judge('hairy', 'wrong', 'I meant Harriet')
+  fake.judge('hairy', 'fix', 'I meant Harriet')
   fake.judge('Jaws', 'wrong')
   await fake.run('ready')
   expect(fake.memoPrompts).toHaveLength(2)
@@ -146,6 +153,51 @@ test('a correction is given to the AI once, and the result is what gets created'
   expect(fake.memoPrompts).toHaveLength(2)
 })
 
+test('a rejected assumption has the memo read again without the doubtful words', async () => {
+  const fake = studio(first, first)
+  await fake.run('read')
+  fake.judge('hairy', 'wrong', 'text left from the pencil')
+  await fake.run('ready')
+  expect(fake.memoPrompts).toHaveLength(2)
+  expect(fake.memoPrompts[1]).toContain('Leave out both what was heard and what you took it to be.')
+  expect(fake.memoPrompts[1]).not.toContain('text left')
+})
+
+test('a pencil without a correction counts as right', async () => {
+  const fake = studio(first)
+  await fake.run('read')
+  fake.judge('Emma', 'fix')
+  await fake.run('ready')
+  expect(fake.memoPrompts).toHaveLength(1)
+  expect(fake.activities()).toEqual(['Emma', 'Jaws'])
+  expect(fake.of('session')[0].reviewReasons).toEqual(['No duration was mentioned.'])
+})
+
+test("using the memo's own date works the other dates out again and keeps the answers", async () => {
+  const [emma, jaws] = first.entries
+  const moved = [
+    {...emma, date: '2026-11-29'},
+    {...jaws, date: '2026-11-30'},
+  ]
+  const statedDate = '2026-11-30'
+  const fake = studio({...first, statedDate}, {...first, entries: moved, statedDate}, first)
+  await fake.run('read')
+  expect(fake.transcript().statedDate).toBe(statedDate)
+  fake.judge('Jaws', 'wrong')
+  await fake.run('read', {recordedOn: statedDate})
+  expect(fake.recordingDates[1]).toBe('Monday 2026-11-30')
+  // The old dates must not be given to the AI as checked.
+  expect(fake.memoPrompts[1]).toContain('RIGHT. work: Emma (Museum · new activity)')
+  expect(fake.memoPrompts[1]).not.toContain('2026-12')
+  expect(fake.findings().flatMap(({kind, text, date, verdict}) => (kind === 'work' ? [[text, date, verdict]] : []))).toEqual([
+    ['Emma', '2026-11-29', undefined],
+    ['Jaws', '2026-11-30', 'wrong'],
+  ])
+  await fake.run('read')
+  expect(fake.memoPrompts[2]).toContain('2026-11-29')
+  expect(fake.transcript()).not.toHaveProperty('statedDate')
+})
+
 test('answers are kept when the memo is read again', () => {
   const make = (key: string, extra: object = {}): Finding => ({
     _key: key,
@@ -154,11 +206,11 @@ test('answers are kept when the memo is read again', () => {
     text: key,
     ...extra,
   })
-  const before = [make('a', {verdict: 'right'}), make('b', {verdict: 'wrong', correction: 'x'}), make('c')]
+  const before = [make('a', {verdict: 'right'}), make('b', {verdict: 'fix', correction: 'x'}), make('c')]
   expect(keepAnswers([make('a'), make('d')], before)).toEqual([
     make('a', {verdict: 'right'}),
     make('d'),
-    make('b', {verdict: 'wrong', correction: 'x'}),
+    make('b', {verdict: 'fix', correction: 'x'}),
   ])
 })
 

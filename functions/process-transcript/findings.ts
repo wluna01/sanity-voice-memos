@@ -14,8 +14,9 @@ export interface Finding {
   text: string
   detail?: string
   date?: string
-  verdict?: 'right' | 'wrong'
-  /** What you meant instead. Something wrong without a correction is left out. */
+  /** Without one, it counts as right. "fix" goes with a correction, and "wrong" is left out. */
+  verdict?: 'right' | 'fix' | 'wrong'
+  /** What you meant instead. Only counts with "fix". */
   correction?: string
 }
 
@@ -88,31 +89,46 @@ export function parseFindings(raw: unknown): Finding[] {
   return list(raw).filter((each): each is Finding => isObject(each) && !!text(each._key) && !!text(each.text))
 }
 
-const correctionOf = (each: Finding) => (each.verdict === 'wrong' ? text(each.correction) : null)
-const isRejected = (each: Finding) => each.verdict === 'wrong' && !correctionOf(each)
+const correctionOf = (each: Finding) => (each.verdict === 'fix' ? text(each.correction) : null)
+const isRejected = (each: Finding) => each.verdict === 'wrong'
+const isRight = (each: Finding) => !isRejected(each) && !correctionOf(each)
 
 /** Answers already given are kept when the memo is read again, so nothing is asked twice. */
 export function keepAnswers(fresh: Finding[], before: Finding[]): Finding[] {
   const answered = new Map(before.filter(({verdict}) => verdict).map((each) => [each._key, each]))
-  const listed = new Set(fresh.map(({_key}) => _key))
-  return [
-    ...fresh.map((each) => {
-      const {verdict, correction} = answered.get(each._key) ?? {}
-      return {...each, ...(verdict && {verdict}), ...(correction && {correction})}
-    }),
-    ...[...answered.values()].filter((each) => each.verdict === 'wrong' && !listed.has(each._key)),
-  ]
+  const take = (found: Finding | undefined) => {
+    if (found) answered.delete(found._key)
+    return found
+  }
+  const exact = fresh.map(({_key}) => take(answered.get(_key)))
+  const kept = fresh.map((each, index) => {
+    // With another recording date, the same thing comes back on another day.
+    const answer =
+      exact[index] ??
+      take([...answered.values()].find((old) => old.kind === each.kind && sameText(old.text, each.text)))
+    const {verdict, correction} = answer ?? {}
+    return {...each, ...(verdict && {verdict}), ...(correction && {correction})}
+  })
+  return [...kept, ...[...answered.values()].filter((each) => !isRight(each))]
 }
 
-/** What the AI is told about your answers. */
-export function describeAnswers(findings: Finding[]): string {
+/** What the AI is told about your answers. Dates only count if the recording date is still the same. */
+export function describeAnswers(findings: Finding[], datesHold: boolean): string {
   const lines = findings.map((each) => {
-    const what = `${each.kind}: ${each.text}${each.detail ? ` (${each.detail})` : ''}`
+    const {date} = each
+    const detail =
+      datesHold || !date
+        ? each.detail
+        : each.detail
+            ?.split(' · ')
+            .filter((part) => !part.startsWith(date))
+            .join(' · ')
+    const what = `${each.kind}: ${each.text}${detail ? ` (${detail})` : ''}`
     const correction = correctionOf(each)
     if (correction) return `- WRONG. ${what}. The speaker says: ${correction}`
     if (!isRejected(each)) return `- RIGHT. ${what}`
     return each.kind === 'assumption'
-      ? `- WRONG. ${what}. They didn't say what is right, so leave the doubtful word out.`
+      ? `- WRONG. ${what}. Don't guess again. Leave out both what was heard and what you took it to be.`
       : `- WRONG, leave it out. ${what}`
   })
   return lines.join('\n') || '(nothing yet)'
@@ -177,14 +193,14 @@ export function settledBy(findings: Finding[], existing: Existing): Settled | un
   if (!findings.length) return undefined
   const corrections = findings.flatMap((each) => correctionOf(each) ?? [])
   const seen = (kind: Finding['kind'], name: string) =>
-    findings.some((each) => each.kind === kind && each.verdict !== 'wrong' && sameText(each.text, name)) ||
+    findings.some((each) => each.kind === kind && isRight(each) && sameText(each.text, name)) ||
     corrections.some((correction) => containsPhrase(correction, name))
   return {
     entry: ({title}) => seen('work', title),
     date: ({title, date}) =>
       findings.some(
         (each) =>
-          each.kind === 'work' && each.verdict !== 'wrong' && each.date === date && sameText(each.text, title),
+          each.kind === 'work' && isRight(each) && each.date === date && sameText(each.text, title),
       ),
     person: (person) => seen('person', personFinding(person, existing.people).text),
     place: (name) => seen('place', name),
@@ -195,18 +211,24 @@ export function settledBy(findings: Finding[], existing: Existing): Settled | un
 /** The AI's answer as kept on the transcript, with what its labels stood for at the time. */
 export interface Reading {
   basis: string
+  /** The recording date that the answer's dates were worked out from. */
+  recordedOn?: string
   answer: unknown
   categories: string[]
   people: string[]
 }
 
-export const saveReading = (basis: string, answer: unknown, existing: Existing): string =>
+export const saveReading = (basis: string, recordedOn: string, answer: unknown, existing: Existing): string =>
   JSON.stringify({
     basis,
+    recordedOn,
     answer,
     categories: collapse(existing.categories).map(({_id}) => _id),
     people: collapse(existing.people).map(({_id}) => _id),
   } satisfies Reading)
+
+export const readingDate = (saved: string | undefined) =>
+  saved ? (JSON.parse(saved) as Reading).recordedOn : undefined
 
 /** Reads a kept answer back. Documents may have been added since, so its labels are worked out again. */
 export function loadReading(saved: string | undefined, basis: string, existing: Existing): unknown {

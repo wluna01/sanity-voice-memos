@@ -1,5 +1,6 @@
 import {CheckmarkIcon} from '@sanity/icons/Checkmark'
 import {CloseIcon} from '@sanity/icons/Close'
+import {EditIcon} from '@sanity/icons/Edit'
 import {Button, Card, Flex, Stack, Text, TextArea} from '@sanity/ui'
 import {useState} from 'react'
 import {type ArrayOfObjectsInputProps, set, unset, useFormValue} from 'sanity'
@@ -20,64 +21,38 @@ const GROUPS = [
   {kind: 'assumption', title: 'Transcription assumptions'},
 ]
 
-/** What the AI understood, as a checklist. A tick hides an item, an X asks what you meant. */
+const CHOICES = [
+  {verdict: 'right', tone: 'positive', icon: CheckmarkIcon, title: 'Right'},
+  {verdict: 'fix', tone: 'caution', icon: EditIcon, title: 'Change something'},
+  {verdict: 'wrong', tone: 'critical', icon: CloseIcon, title: 'Leave it out'},
+] as const
+
+/** What the AI understood, as a checklist. Every item stays listed, in the color of your answer. */
 export function Findings({value, onChange, readOnly}: ArrayOfObjectsInputProps) {
   const status = useFormValue(['status'])
-  const [showAll, setShowAll] = useState(false)
   const findings = (value ?? []) as unknown as Finding[]
-  const accepted = findings.filter(({verdict}) => verdict === 'right').length
   const disabled = !!readOnly || (status !== 'check' && status !== 'error')
 
-  const judge = ({_key, verdict}: Finding, next: string) => {
-    const path = [{_key}, 'verdict']
-    onChange(verdict === next ? unset(path) : set(next, path))
+  const write = (key: string, field: 'verdict' | 'correction', next: string | undefined) => {
+    const path = [{_key: key}, field]
+    onChange(next ? set(next, path) : unset(path))
   }
 
   return (
     <Stack gap={4}>
       {GROUPS.map(({kind, title}) => {
-        const shown = findings.filter(
-          (each) => each.kind === kind && (showAll || each.verdict !== 'right'),
-        )
+        const shown = findings.filter((each) => each.kind === kind)
         return shown.length ? (
           <Stack key={kind} gap={2}>
             <Text size={1} weight="medium">
               {title}
             </Text>
             {shown.map((each) => (
-              <Item key={each._key} finding={each} disabled={disabled} judge={judge}>
-                <TextArea
-                  rows={2}
-                  value={each.correction ?? ''}
-                  disabled={disabled}
-                  aria-label={`What you meant, instead of: ${each.text}`}
-                  placeholder={
-                    kind === 'assumption'
-                      ? 'What did you mean?'
-                      : 'What did you mean? Leave empty to leave it out.'
-                  }
-                  onChange={(event) => {
-                    const typed = event.currentTarget.value
-                    const path = [{_key: each._key}, 'correction']
-                    onChange(typed ? set(typed, path) : unset(path))
-                  }}
-                />
-              </Item>
+              <Item key={each._key} finding={each} disabled={disabled} write={write} />
             ))}
           </Stack>
         ) : null
       })}
-      {accepted > 0 && (
-        <Flex>
-          <Button
-            mode="bleed"
-            fontSize={1}
-            padding={2}
-            text={showAll ? 'Hide what you ticked' : `Show the ${accepted} you ticked`}
-            onClick={() => setShowAll(!showAll)}
-          />
-        </Flex>
-      )}
     </Stack>
   )
 }
@@ -85,14 +60,15 @@ export function Findings({value, onChange, readOnly}: ArrayOfObjectsInputProps) 
 function Item(props: {
   finding: Finding
   disabled: boolean
-  judge: (finding: Finding, verdict: string) => void
-  children: React.ReactNode
+  write: (key: string, field: 'verdict' | 'correction', next: string | undefined) => void
 }) {
-  const {finding, disabled, judge, children} = props
-  const {text, detail, verdict} = finding
-  const wrong = verdict === 'wrong'
+  const {finding, disabled, write} = props
+  const {_key, text, detail, verdict, correction} = finding
+  // Only a click puts the cursor in the box, not opening the page.
+  const [clicked, setClicked] = useState(false)
+  const chosen = CHOICES.find((choice) => choice.verdict === verdict)
   return (
-    <Card border radius={2} padding={2} tone={wrong ? 'caution' : 'default'}>
+    <Card border radius={2} padding={2} tone={chosen?.tone ?? 'default'}>
       <Stack gap={2}>
         <Flex align="center" gap={1}>
           <Stack gap={2} flex={1} padding={1}>
@@ -103,30 +79,36 @@ function Item(props: {
               </Text>
             )}
           </Stack>
-          <Button
-            icon={CheckmarkIcon}
-            mode="bleed"
-            tone="positive"
-            padding={2}
-            selected={verdict === 'right'}
-            disabled={disabled}
-            aria-label={`Right: ${text}`}
-            title="Right"
-            onClick={() => judge(finding, 'right')}
-          />
-          <Button
-            icon={CloseIcon}
-            mode="bleed"
-            tone="critical"
-            padding={2}
-            selected={wrong}
-            disabled={disabled}
-            aria-label={`Wrong: ${text}`}
-            title="Wrong"
-            onClick={() => judge(finding, 'wrong')}
-          />
+          {CHOICES.map((choice) => (
+            <Button
+              key={choice.verdict}
+              icon={choice.icon}
+              mode="bleed"
+              tone={choice.tone}
+              padding={2}
+              selected={choice === chosen}
+              aria-pressed={choice === chosen}
+              disabled={disabled}
+              aria-label={`${choice.title}: ${text}`}
+              title={choice.title}
+              onClick={() => {
+                setClicked(true)
+                write(_key, 'verdict', choice === chosen ? undefined : choice.verdict)
+              }}
+            />
+          ))}
         </Flex>
-        {wrong && children}
+        {verdict === 'fix' && (
+          <TextArea
+            rows={2}
+            autoFocus={clicked}
+            value={correction ?? ''}
+            disabled={disabled}
+            aria-label={`What should change about: ${text}`}
+            placeholder="What should change? Left empty, it counts as right."
+            onChange={(event) => write(_key, 'correction', event.currentTarget.value)}
+          />
+        )}
       </Stack>
     </Card>
   )

@@ -1,6 +1,8 @@
 import {DocumentTextIcon} from '@sanity/icons/DocumentText'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {Findings} from '../Findings'
+import {shortDate} from '../shortDate'
+import {StatedDate} from '../StatedDate'
 
 const STATUS_LABELS: Record<string, string> = {
   read: 'Reading…',
@@ -13,13 +15,6 @@ const STATUS_LABELS: Record<string, string> = {
   error: 'Failed',
 }
 
-const shortDate = (date: string) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  })
-
 export const transcript = defineType({
   name: 'transcript',
   title: 'Transcript',
@@ -31,11 +26,22 @@ export const transcript = defineType({
     'A pasted voice memo. Always stays a draft, so it can never be read without signing in.',
   fields: [
     defineField({
+      name: 'statedDate',
+      title: 'The memo gives another date',
+      type: 'date',
+      readOnly: true,
+      hidden: ({document, value}) =>
+        !value ||
+        value === document?.recordedOn ||
+        (document?.status !== 'check' && document?.status !== 'error'),
+      components: {input: StatedDate},
+    }),
+    defineField({
       name: 'findings',
       title: 'What I understood',
       type: 'array',
       description:
-        'Nothing has been created yet. Tick what is right and it goes away. Mark what is wrong with an X. Anything you leave counts as right.',
+        'Nothing has been created yet. Check what is right, use the pencil to say what should change, and the X to leave something out. Anything you don’t mark counts as right.',
       of: [
         defineArrayMember({
           name: 'finding',
@@ -49,7 +55,11 @@ export const transcript = defineType({
             defineField({name: 'text', type: 'string'}),
             defineField({name: 'detail', type: 'string'}),
             defineField({name: 'date', type: 'date'}),
-            defineField({name: 'verdict', type: 'string', options: {list: ['right', 'wrong']}}),
+            defineField({
+              name: 'verdict',
+              type: 'string',
+              options: {list: ['right', 'fix', 'wrong']},
+            }),
             defineField({name: 'correction', type: 'text'}),
           ],
         }),

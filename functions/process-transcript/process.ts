@@ -1,6 +1,6 @@
 import type {SanityClient} from '@sanity/client'
 import {buildPlan, titleFrom, type Transcript} from './build'
-import {parseEntries, parsePeople} from './parse'
+import {parseEntries, parsePeople, parseStatedDate} from './parse'
 import {describeCategories} from './categories'
 import {collapse} from './documents'
 import {
@@ -10,6 +10,7 @@ import {
   keepAnswers,
   loadReading,
   parseFindings,
+  readingDate,
   saveReading,
   settledBy,
   withoutRejected,
@@ -40,7 +41,13 @@ interface TranscriptDoc {
 }
 
 /** The AI's answer about a memo, given what you have already checked. */
-async function readMemo(client: SanityClient, memo: Transcript, existing: Existing, findings: Finding[]) {
+async function readMemo(
+  client: SanityClient,
+  memo: Transcript,
+  existing: Existing,
+  findings: Finding[],
+  saved: string | undefined,
+) {
   const weekday = new Date(`${memo.recordedOn}T00:00:00Z`).toLocaleDateString('en-US', {
     weekday: 'long',
     timeZone: 'UTC',
@@ -49,7 +56,7 @@ async function readMemo(client: SanityClient, memo: Transcript, existing: Existi
     recordedOn: `${weekday} ${memo.recordedOn}`,
     categories: describeCategories(collapse(existing.categories)),
     people: describePeople(collapse(existing.people)) || '(none)',
-    checked: describeAnswers(findings),
+    checked: describeAnswers(findings, readingDate(saved) === memo.recordedOn),
     transcript: memo.text,
   })
 }
@@ -101,17 +108,26 @@ export async function processTranscript(client: SanityClient, id: string): Promi
   }
 }
 
-async function listFindings(client: SanityClient, memo: Transcript, existing: Existing, before: Finding[]) {
-  const answer = await readMemo(client, memo, existing, before)
+async function listFindings(
+  client: SanityClient,
+  memo: Transcript,
+  existing: Existing,
+  before: Finding[],
+  saved: string | undefined,
+) {
+  const answer = await readMemo(client, memo, existing, before, saved)
   const found = findingsFrom(parseEntries(answer), parsePeople(answer), existing)
   if (!found.length) throw new Error('Nothing to record was found in this transcript.')
   const findings = keepAnswers(found, before)
+  const statedDate = parseStatedDate(answer)
   await client
     .patch(memo._id)
+    .unset(statedDate ? [] : ['statedDate'])
     .set({
       status: 'check',
       findings,
-      reading: saveReading(basisOf(memo.text, memo.recordedOn, findings), answer, existing),
+      ...(statedDate && {statedDate}),
+      reading: saveReading(basisOf(memo.text, memo.recordedOn, findings), memo.recordedOn, answer, existing),
     })
     .commit()
   console.log(`Listed ${findings.length} things to check.`)
@@ -127,7 +143,7 @@ async function createEntries(
   // What you checked is what gets created. The AI only reads the memo again if you corrected something.
   const basis = basisOf(memo.text, memo.recordedOn, findings)
   const kept = loadReading(saved, basis, existing)
-  const answer = kept ?? (await readMemo(client, memo, existing, findings))
+  const answer = kept ?? (await readMemo(client, memo, existing, findings, saved))
   const {entries, mentioned} = withoutRejected(findings, parseEntries(answer), parsePeople(answer), existing)
 
   const plan = buildPlan({
@@ -149,7 +165,7 @@ async function createEntries(
       status: 'done',
       processedAt: new Date().toISOString(),
       entries: plan.sessionIds.map((_ref) => ({_key: _ref, _type: 'reference', _ref, _weak: true})),
-      ...(!kept && {reading: saveReading(basis, answer, existing)}),
+      ...(!kept && {reading: saveReading(basis, memo.recordedOn, answer, existing)}),
     }),
   )
   await transaction.commit()

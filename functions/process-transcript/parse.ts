@@ -39,6 +39,18 @@ export function parsePeople(response: unknown): MentionedPerson[] {
   })
 }
 
+export function isRealDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  const parsed = new Date(`${date}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date)
+}
+
+/** The day the speaker says it is, if they say so. */
+export function parseStatedDate(response: unknown): string | null {
+  const date = isObject(response) ? text(response.statedDate) : null
+  return date && isRealDate(date) ? date : null
+}
+
 /** The AI's JSON is not guaranteed to follow the prompt, so every value is checked here. */
 export function parseEntries(response: unknown): Extracted[] {
   return items(response, 'entries').map((raw, index) => {
