@@ -1,6 +1,7 @@
 import {UserIcon} from '@sanity/icons/User'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {displayName, personNameFields} from '../names'
+import {linkedList} from '../LinkedList'
 
 export const person = defineType({
   name: 'person',
@@ -8,6 +9,7 @@ export const person = defineType({
   type: 'document',
   icon: UserIcon,
   description: 'Someone you do things with.',
+  renderMembers: (members) => [...members, linkedList('session', 'Entries')],
   fields: [
     ...personNameFields(),
     defineField({
