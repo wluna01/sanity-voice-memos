@@ -3,6 +3,21 @@ import {defineArrayMember, defineField, defineType} from 'sanity'
 import {displayName} from '../names'
 import {showWhen} from '../showWhen'
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
 export const media = defineType({
   name: 'media',
   title: 'Activity',
@@ -35,6 +50,37 @@ export const media = defineType({
       type: 'number',
       components: {field: showWhen(({madeBy}) => !!madeBy)},
       validation: (rule) => rule.integer().positive(),
+    }),
+    // Separate from the year, because often only the year is known.
+    defineField({
+      name: 'month',
+      title: 'Month released',
+      type: 'number',
+      options: {list: MONTHS.map((title, index) => ({title, value: index + 1}))},
+      hidden: ({document, value}) => !document?.year && !value,
+      validation: (rule) =>
+        rule
+          .integer()
+          .min(1)
+          .max(12)
+          .custom((value, {document}) => !value || !!document?.year || 'Add the year too.'),
+    }),
+    defineField({
+      name: 'day',
+      title: 'Day released',
+      type: 'number',
+      hidden: ({document, value}) => !document?.month && !value,
+      validation: (rule) =>
+        rule
+          .integer()
+          .min(1)
+          .max(31)
+          .custom((value, {document}) => {
+            if (!value) return true
+            if (!document?.year || !document.month) return 'Add the year and month too.'
+            const lastDay = new Date(Date.UTC(Number(document.year), Number(document.month), 0))
+            return value <= lastDay.getUTCDate() || 'That month is shorter.'
+          }),
     }),
     defineField({
       name: 'runtimeMinutes',
