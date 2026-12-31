@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["sanity.blueprint.ts", "functions/**/*.ts"]
+  "include": ["*.ts", "functions/**/*.ts"]
 }
