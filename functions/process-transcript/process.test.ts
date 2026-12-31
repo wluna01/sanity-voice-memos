@@ -191,6 +191,33 @@ test('a transcript is titled after what it covers', () => {
   expect(titled()).toBeNull()
 })
 
+test('a set becomes one entry per work, without repeating the total time', () => {
+  const part = {...dune, titleAsHeard: 'Dune Part Two', partOf: 'the Dune films', people: [], minutes: 320}
+  const answer = {people: [], entries: [{...part, title: 'Dune'}, {...part, title: 'Dune: Part Two'}]}
+  const entries = parseEntries(answer)
+  const {docs, sessionIds} = buildPlan({
+    transcript,
+    entries,
+    mentioned: [],
+    existing: nothing,
+    now: '2026-12-31T00:00:00Z',
+  })
+  expect(docs.filter((doc) => doc._type === 'media').map((doc) => doc.title)).toEqual(['Dune', 'Dune: Part Two'])
+  expect(sessionIds).toHaveLength(2)
+  for (const session of docs.filter((doc) => doc._type === 'session')) {
+    expect(session).not.toHaveProperty('minutes')
+    expect(session.reviewReasons).toEqual([
+      'The transcript says "Dune Part Two", which was split into separate works.',
+      '320 minutes was given for all of "the Dune films", so it was left out here.',
+    ])
+  }
+  expect(titleFrom(entries)).toBe('the Dune films')
+  // Times given for each one are kept.
+  const own = parseEntries({entries: [{...part, title: 'A', minutes: 100}, {...part, title: 'B', minutes: 120}]})
+  const timed = buildPlan({transcript, entries: own, mentioned: [], existing: nothing, now: ''})
+  expect(timed.docs.flatMap((doc) => doc.minutes ?? [])).toEqual([100, 120])
+})
+
 test('every prompt variable is supplied, and the privacy rule is included', async () => {
   const fake = fakeClient({...transcript, _rev: 'a', status: 'ready'}, {people: [], entries: []})
   await processTranscript(fake.client, 'drafts.memo1')

@@ -25,10 +25,19 @@ about it.
 Also make an entry, with progress "mentioned", for a specific film, show, book or game they name but didn't take
 up in this memo, such as one they want to try or compare something to. Don't make one if they already have an
 entry for the same work. Leave out other plans and wishes.
+
+A name can stand for several works, such as a trilogy, a duology or "both Paddington films". If it is a fixed set
+and you know every work in it, make one entry for each work, with its own official title, and put the set's name
+in "partOf". If the speaker only got through some of them, use only those. Never make an entry for the set as well.
+Give each entry what was said about that one work. What was said about the set as a whole goes on every one of
+them, opening with a short piece that says so, such as "About the trilogy as a whole:". Don't split a series that
+is open-ended, or one where you can't tell which works are meant: make one entry with the name as given, and say
+so in "doubts". A TV show is one work, whatever number of seasons.
 ${LEAVE_OUT}
 Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
 - "title": the correct, official title or place name. For an occasion with no named activity, a short plain label.
 - "titleAsHeard": the exact words in the memo that name it, even if misheard. null if it is not named.
+- "partOf": the name of the set this work was split from, as described above. Otherwise null.
 - "category": the label of the category below that fits best. null for an occasion with no particular activity,
   such as a date with no place named.
 - "newCategory": almost always null. Only if no category below fits, or the speaker makes a point of a
@@ -39,6 +48,7 @@ Return {"people": [...], "entries": [...]}. Every entry has all of these keys:
   If the memo doesn't say when, use the most likely day, or the recording date if nothing narrows it down.
 - "dateIsCertain": true if the memo pins it to one day, or if progress is "ongoing" or "mentioned". false if you had to choose.
 - "minutes": how long it took, only if the speaker says so, as a whole number. Never estimate it. Otherwise null.
+  A time given for a whole set is not the time of each work: use null, and mention it in "doubts".
 - "episodes": number of episodes watched, for shows, if stated. Otherwise null.
 - "isDateOut": true if the speaker describes this as a date (romantic).
 - "people": the "key" of each person who was there with the speaker. Not actors, directors or characters, and not

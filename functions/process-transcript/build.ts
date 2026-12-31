@@ -36,7 +36,7 @@ function isRealDate(date: string): boolean {
  */
 export function titleFrom(entries: Extracted[]): string | null {
   const main = entries.filter((entry) => entry.progress !== 'mentioned')
-  const titles = [...new Set((main.length ? main : entries).map((entry) => entry.title))]
+  const titles = [...new Set((main.length ? main : entries).map((entry) => entry.partOf ?? entry.title))]
   if (!titles.length) return null
   const more = titles.length - 3
   return titles.slice(0, 3).join(', ') + (more > 0 ? ` and ${more} more` : '')
@@ -155,9 +155,19 @@ export function buildPlan(options: {
       }
       if (!entry.titleAsHeard || !containsPhrase(transcript.text, entry.titleAsHeard)) {
         reasons.push('The title was not found in the transcript.')
+      } else if (entry.partOf) {
+        reasons.push(`The transcript says "${entry.titleAsHeard}", which was split into separate works.`)
       } else if (!sameText(entry.title, entry.titleAsHeard)) {
         reasons.push(`The transcript says "${entry.titleAsHeard}", read as "${entry.title}".`)
       }
+    }
+
+    // A time given for a whole set would be counted once for every work in it
+    const set = entry.partOf ? entries.filter((other) => sameText(other.partOf, entry.partOf)) : []
+    const repeated = set.length > 1 && set.every((other) => other.minutes === entry.minutes)
+    const minutes = repeated ? null : entry.minutes
+    if (repeated && entry.minutes) {
+      reasons.push(`${entry.minutes} minutes was given for all of "${entry.partOf}", so it was left out here.`)
     }
 
     // When, and for how long
@@ -170,7 +180,7 @@ export function buildPlan(options: {
     }
     // The time spent on a book, show or game is estimated from the activity, so its absence is nothing to check.
     const inOneGo = sittings === undefined || sittings === 'one'
-    if (inOneGo && entry.progress === null && !entry.minutes && !runtime) {
+    if (inOneGo && entry.progress === null && !minutes && !entry.partOf && !runtime) {
       reasons.push('No duration was mentioned.')
     }
 
@@ -245,7 +255,7 @@ export function buildPlan(options: {
       ...(mediaLink && {media: mediaLink}),
       ...(date && {date}),
       ...(entry.progress && {progress: entry.progress}),
-      ...(entry.minutes && {minutes: entry.minutes}),
+      ...(minutes && {minutes}),
       ...(entry.episodes && {episodes: entry.episodes}),
       isDateOut: entry.isDateOut,
       ...(peopleLinks.length && {people: keyed(peopleLinks)}),
