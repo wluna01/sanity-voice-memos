@@ -257,7 +257,6 @@ export function buildPlan(options: {
       ...(entry.progress && {progress: entry.progress}),
       ...(minutes && {minutes}),
       ...(entry.episodes && {episodes: entry.episodes}),
-      isDateOut: entry.isDateOut,
       ...(peopleLinks.length && {people: keyed(peopleLinks)}),
       ...(locationLink && {location: locationLink}),
       ...(children.length && {

@@ -16,7 +16,6 @@ export interface Extracted {
   dateIsCertain: boolean
   minutes: number | null
   episodes: number | null
-  isDateOut: boolean
   /** Keys of people in the answer's own list. */
   people: string[]
   location: string | null
