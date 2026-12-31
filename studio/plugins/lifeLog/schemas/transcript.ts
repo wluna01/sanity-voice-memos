@@ -1,6 +1,13 @@
 import {DocumentTextIcon} from '@sanity/icons/DocumentText'
 import {defineField, defineType} from 'sanity'
 
+const shortDate = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+
 export const transcript = defineType({
   name: 'transcript',
   title: 'Transcript',
@@ -9,6 +16,11 @@ export const transcript = defineType({
   description:
     'A pasted voice memo. Always stays a draft, so it can never be read without signing in.',
   fields: [
+    defineField({
+      name: 'title',
+      type: 'string',
+      description: 'Optional. Without one, the recording date is shown.',
+    }),
     defineField({
       name: 'recordedOn',
       title: 'Recorded on',
@@ -29,9 +41,9 @@ export const transcript = defineType({
     {name: 'recordedOn', title: 'Newest recording', by: [{field: 'recordedOn', direction: 'desc'}]},
   ],
   preview: {
-    select: {date: 'recordedOn', text: 'text'},
-    prepare: ({date, text}) => ({
-      title: text ? String(text).slice(0, 80) : 'Empty transcript',
+    select: {title: 'title', date: 'recordedOn'},
+    prepare: ({title, date}) => ({
+      title: title || (date ? `Memo, ${shortDate(date)}` : 'Undated memo'),
       subtitle: date,
     }),
   },
