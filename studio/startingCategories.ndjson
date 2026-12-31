@@ -1,0 +1,16 @@
+{"_id": "category-movie", "_type": "category", "name": "Film", "sittings": "one", "madeBy": "director"}
+{"_id": "category-show", "_type": "category", "name": "TV show", "sittings": "episodes", "madeBy": "creator"}
+{"_id": "category-video", "_type": "category", "name": "Video", "sittings": "one", "madeBy": "creator"}
+{"_id": "category-videogame", "_type": "category", "name": "Video game", "sittings": "several", "madeBy": "developer"}
+{"_id": "category-boardgame", "_type": "category", "name": "Board game", "sittings": "one", "madeBy": "designer"}
+{"_id": "category-book", "_type": "category", "name": "Book", "sittings": "several", "madeBy": "author"}
+{"_id": "category-podcast", "_type": "category", "name": "Podcast", "sittings": "episodes", "madeBy": "host"}
+{"_id": "category-course", "_type": "category", "name": "Course", "sittings": "several"}
+{"_id": "category-concert", "_type": "category", "name": "Concert", "sittings": "one", "madeBy": "performer"}
+{"_id": "category-play", "_type": "category", "name": "Play", "sittings": "one", "madeBy": "playwright"}
+{"_id": "category-museum", "_type": "category", "name": "Museum", "sittings": "one"}
+{"_id": "category-event", "_type": "category", "name": "Event", "sittings": "one"}
+{"_id": "category-restaurant", "_type": "category", "name": "Restaurant", "sittings": "one"}
+{"_id": "category-bar", "_type": "category", "name": "Bar", "sittings": "one"}
+{"_id": "category-gym", "_type": "category", "name": "Gym", "sittings": "several"}
+{"_id": "category-store", "_type": "category", "name": "Store", "sittings": "one"}

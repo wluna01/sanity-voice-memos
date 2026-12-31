@@ -1,7 +1,6 @@
 import {defineConfig} from 'sanity'
-import {structureTool} from 'sanity/structure'
 import {visionTool} from '@sanity/vision'
-import {schemaTypes} from './schemaTypes'
+import {lifeLog} from './plugins/lifeLog'
 
 export default defineConfig({
   name: 'default',
@@ -10,9 +9,9 @@ export default defineConfig({
   projectId: 'dkayagnk',
   dataset: 'production',
 
-  plugins: [structureTool(), visionTool()],
+  plugins: [lifeLog(), visionTool()],
 
-  schema: {
-    types: schemaTypes,
-  },
+  // Paid features, and further ways to publish a transcript. The studio doesn't use either.
+  scheduledDrafts: {enabled: false},
+  releases: {enabled: false},
 })
