@@ -63,7 +63,7 @@ export function toPublished(draft: SanityDocument): PublishedDocument {
   const required = isGroup ? ['name'] : REQUIRED[draft._type]
   const missing = required.filter((field) => !draft[field])
   if (missing.length) throw new Error(`The ${draft._type} is missing: ${missing.join(', ')}.`)
-  const {_rev, _updatedAt, reviewReasons, ...rest} = draft
+  const {_rev, _updatedAt, reviewReasons, lookup, lookupNote, ...rest} = draft
   return {
     ...(strengthen(rest) as typeof rest),
     _id: draft._id.slice(DRAFT.length),

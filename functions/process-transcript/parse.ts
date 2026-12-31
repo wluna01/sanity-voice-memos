@@ -1,19 +1,19 @@
 import {PROGRESS, type Extracted, type MentionedPerson} from './types'
 
-type Raw = Record<string, unknown>
+export type Raw = Record<string, unknown>
 
-const isObject = (value: unknown): value is Raw =>
+export const isObject = (value: unknown): value is Raw =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
-const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
-const texts = (value: unknown) =>
+export const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+export const texts = (value: unknown) =>
   list(value)
     .map(text)
     .filter((item) => item !== null)
-const positive = (value: unknown) =>
+export const positive = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null
 
-function items(response: unknown, key: string): Raw[] {
+export function items(response: unknown, key: string): Raw[] {
   if (!isObject(response) || !Array.isArray(response[key])) {
     throw new Error(`The AI's answer was not in the expected form (no "${key}" list).`)
   }
@@ -57,6 +57,7 @@ export function parseEntries(response: unknown): Extracted[] {
       isDateOut: raw.isDateOut === true,
       people: texts(raw.people),
       location: text(raw.location),
+      clues: text(raw.clues),
       thoughts: list(raw.thoughts)
         .filter(isObject)
         .map((piece) => ({text: text(piece.text) ?? '', quote: piece.quote === true}))

@@ -2,6 +2,7 @@ import {PlayIcon} from '@sanity/icons/Play'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {displayName} from '../names'
 import {showWhen} from '../showWhen'
+import {lookupFields} from './lookupFields'
 
 const MONTHS = [
   'January',
@@ -26,6 +27,7 @@ export const media = defineType({
   description:
     'A film, game, museum or other thing. Details here are shared by every entry about it.',
   fields: [
+    ...lookupFields,
     defineField({name: 'title', type: 'string', validation: (rule) => rule.required()}),
     defineField({
       name: 'category',
