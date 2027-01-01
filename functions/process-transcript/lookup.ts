@@ -160,8 +160,13 @@ async function addCovers(
   }
 }
 
-/** Works through the sources, asking each only for what is still empty. */
-async function lookUp(client: SanityClient, targets: Target[], known: Known): Promise<LookedUp> {
+/** Works through the sources, asking each only for what is still empty. Covers are saved as they are found. */
+export async function lookUp(
+  client: SanityClient,
+  targets: Target[],
+  known: Known,
+  {covers = true} = {},
+): Promise<LookedUp> {
   const created = new Map<string, Doc>()
   resetPatience()
   const results: LookedUp['results'] = new Map(
@@ -190,7 +195,7 @@ async function lookUp(client: SanityClient, targets: Target[], known: Known): Pr
     }
   }
 
-  await addCovers(client, soFar(), known, [...created.values()], results)
+  if (covers) await addCovers(client, soFar(), known, [...created.values()], results)
 
   for (const {doc} of soFar()) {
     const open = stillOpen(doc, known.categories)
@@ -253,7 +258,7 @@ export async function addDetails(
   ]
 }
 
-const KNOWN = `{
+export const KNOWN = `{
   "categories": *[_type == "category"]{_id, name, sittings, madeBy},
   "creators": *[_type == "creator"]{_id, kind, firstName, lastName, name},
   "locations": *[_type == "location"]{_id, place, city}
@@ -267,7 +272,7 @@ function makersOf(doc: Doc, creators: KnownCreator[]): string[] {
 }
 
 /** Who made it and where it is, to help recognize an activity. */
-function cluesIn(doc: Doc, known: Known): string[] {
+export function cluesIn(doc: Doc, known: Known): string[] {
   const place = JSON.stringify(doc.location ?? null)
   const places = collapse(known.locations)
     .filter(({_id}) => place.includes(`"${_id}"`))
