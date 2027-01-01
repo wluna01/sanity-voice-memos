@@ -123,3 +123,33 @@ test('it stops when an activity has no category or a link is broken', () => {
   assert.throws(() => run([{...film, type: undefined}]), /no category/)
   assert.throws(() => run([{...film, location: link('gone')}]), /missing or the wrong type/)
 })
+
+test('people are merged, or left out along with the links to them', () => {
+  const person = (_id, name) => ({_id, _type: 'person', name, ...at})
+  const {byId} = run(
+    [
+      film,
+      person('ann', 'Ann Lee'),
+      person('ann2', 'Ann Lee'),
+      person('bo', 'Bo Ray'),
+      {
+        _id: 's',
+        _type: 'session',
+        startedAt: '2020-06-02T20:00:00Z',
+        media: link('film'),
+        people: [
+          {_key: 'a', ...link('ann2')},
+          {_key: 'b', ...link('bo')},
+        ],
+        ...at,
+      },
+    ],
+    {merge: {ann2: 'ann'}, leaveOut: ['bo']},
+  )
+  assert.deepEqual(Object.keys(byId).sort(), ['ann', 'film', 's'])
+  assert.deepEqual(
+    byId.s.people.map(({_ref}) => _ref),
+    ['ann'],
+  )
+  assert.throws(() => run([film], {leaveOut: ['gone']}), /not a person/)
+})

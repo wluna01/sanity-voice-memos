@@ -68,6 +68,7 @@ export function convert(documents, categories, cleanup = {}) {
     places = {}, // ID of an activity used as a place -> location ID
     categoryOf = {}, // activity ID -> old type
     typeNames = {}, // misspelled old type -> old type
+    leaveOut = [], // IDs of people not to import
     notActivities = [], // activity IDs to leave out, because they became locations
     roles = {}, // activity ID -> role of its creator
   } = cleanup
@@ -115,7 +116,12 @@ export function convert(documents, categories, cleanup = {}) {
     names.forEach((name, index) => result.push({...base(creator), _id: ids[index], ...name}))
   }
 
-  for (const person of ofType('person')) result.push({...base(person), ...splitName(person.name)})
+  const unknown = leaveOut.filter((id) => old.get(id)?._type !== 'person')
+  if (unknown.length) throw new Error(`Can't leave out ${unknown.join(', ')}: not a person`)
+  const isLeftOut = (id) => leaveOut.includes(id) || leaveOut.includes(keep(id))
+  for (const person of ofType('person')) {
+    if (!isLeftOut(person._id)) result.push({...base(person), ...splitName(person.name)})
+  }
 
   for (const location of ofType('location')) {
     const {place, type: kind, city} = location
@@ -181,7 +187,8 @@ export function convert(documents, categories, cleanup = {}) {
     }
 
     const activityId = keep(session.media._ref)
-    const people = [...new Map((session.people ?? []).map((person) => [keep(person._ref), person]))]
+    const present = (session.people ?? []).filter(({_ref}) => !isLeftOut(_ref))
+    const people = [...new Map(present.map((person) => [keep(person._ref), person]))]
     const place = session.location?._ref
     result.push(
       compact({
