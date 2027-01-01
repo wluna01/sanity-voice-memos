@@ -58,6 +58,31 @@ const releaseDate = (date) => {
   return month === 1 && day === 1 ? {year} : {year, month, day}
 }
 
+const isEmpty = (value) => value == null || value === '' || (Array.isArray(value) && !value.length)
+
+const textOf = (value) =>
+  value && typeof value === 'object' ? Object.values(value).map(textOf).join(' ') : String(value)
+
+const nameOf = ({title, name, place}) => (title ?? name ?? place ?? '').trim()
+
+/**
+ * Leaves every trace of someone out: their record, activities named after them, and journal entries
+ * that mention them. Other entries that do keep only the activity, date and minutes.
+ * `allow` is for other people and works whose name also fits the pattern.
+ */
+function redactor({people = [], mention, allow} = {}) {
+  const pattern = mention && new RegExp(mention, 'iu')
+  const allowed = allow && new RegExp(allow, 'giu')
+  return {
+    isLeftOut: (id) => people.includes(id),
+    mentions: (text) => {
+      if (!text) return false
+      if (people.some((id) => text.includes(id))) return true
+      return !!pattern?.test(allowed ? text.replace(allowed, ' ') : text)
+    },
+  }
+}
+
 export function convert(documents, categories, cleanup = {}) {
   const {
     timeZone = 'America/Los_Angeles',
@@ -68,12 +93,17 @@ export function convert(documents, categories, cleanup = {}) {
     places = {}, // ID of an activity used as a place -> location ID
     categoryOf = {}, // activity ID -> old type
     typeNames = {}, // misspelled old type -> old type
-    leaveOut = [], // IDs of people not to import
+    redact, // {people: IDs, mention: pattern, allow: pattern}, see redactor()
+    includeDrafts = false, // drafts never published, and unpublished edits
     notActivities = [], // activity IDs to leave out, because they became locations
     roles = {}, // activity ID -> role of its creator
   } = cleanup
 
-  const drafts = documents.filter(({_id}) => _id.startsWith('drafts.'))
+  const {isLeftOut, mentions} = redactor(redact)
+  const redacted = {people: 0, activities: 0, descriptions: 0, entries: 0, stripped: 0, journals: 0}
+  const drafts = documents.filter(
+    ({_id, _type}) => _id.startsWith('drafts.') && CONVERTED_TYPES.includes(_type),
+  )
   const old = new Map()
   for (const document of documents) {
     if (!document._id.startsWith('drafts.') && CONVERTED_TYPES.includes(document._type)) {
@@ -81,6 +111,18 @@ export function convert(documents, categories, cleanup = {}) {
     }
   }
   const published = new Set(old.keys())
+  if (includeDrafts) {
+    for (const draft of drafts) {
+      const id = draft._id.slice(7)
+      const filled = Object.fromEntries(
+        Object.entries(draft).filter(([, value]) => !isEmpty(value)),
+      )
+      // An edit adds and corrects, but doesn't empty what was published.
+      const document = {...old.get(id), ...structuredClone(filled), _id: id}
+      document._createdAt = old.get(id)?._createdAt ?? draft._createdAt
+      if (document._type === 'session' || nameOf(document)) old.set(id, document)
+    }
+  }
   const keep = (id) => merge[id] ?? id
 
   // The copy that is kept gets any field that only the duplicate has.
@@ -116,11 +158,9 @@ export function convert(documents, categories, cleanup = {}) {
     names.forEach((name, index) => result.push({...base(creator), _id: ids[index], ...name}))
   }
 
-  const unknown = leaveOut.filter((id) => old.get(id)?._type !== 'person')
-  if (unknown.length) throw new Error(`Can't leave out ${unknown.join(', ')}: not a person`)
-  const isLeftOut = (id) => leaveOut.includes(id) || leaveOut.includes(keep(id))
   for (const person of ofType('person')) {
-    if (!isLeftOut(person._id)) result.push({...base(person), ...splitName(person.name)})
+    if (isLeftOut(person._id) || mentions(person.name)) redacted.people++
+    else result.push({...base(person), ...splitName(person.name)})
   }
 
   for (const location of ofType('location')) {
@@ -128,8 +168,18 @@ export function convert(documents, categories, cleanup = {}) {
     result.push(compact({...base(location), place, kind, city, ...locations[location._id]}))
   }
 
+  const leftOutActivities = new Set()
   for (const activity of ofType('media')) {
     if (notActivities.includes(activity._id)) continue
+    if (mentions(activity.title)) {
+      leftOutActivities.add(activity._id)
+      redacted.activities++
+      continue
+    }
+    if (mentions(activity.description)) {
+      delete activity.description
+      redacted.descriptions++
+    }
     const type = categoryOf[activity._id] ?? typeNames[activity.type] ?? activity.type
     const category = categoryById.get(`category-${type}`)
     if (!category) throw new Error(`Activity ${activity._id} has no category (old type: ${type})`)
@@ -164,7 +214,24 @@ export function convert(documents, categories, cleanup = {}) {
   }
 
   for (const session of ofType('session')) {
-    const notes = session.notes?.trim() ? session.notes : undefined
+    let notes = session.notes?.trim() ? session.notes : undefined
+    let {location} = session
+    const isPrivate = mentions(notes) || session.people?.some(({_ref}) => isLeftOut(_ref))
+    if (session.media && leftOutActivities.has(keep(session.media._ref))) {
+      redacted.entries++
+      continue
+    }
+    if (isPrivate && !session.media) {
+      redacted.journals++
+      continue
+    }
+    if (isPrivate) {
+      // Only what was done, when and for how long is kept.
+      notes = undefined
+      location = undefined
+      session.people = []
+      redacted.stripped++
+    }
     const date = startDay(session.startedAt ?? session._createdAt, session.minutes, timeZone)
 
     if (!session.media) {
@@ -187,9 +254,8 @@ export function convert(documents, categories, cleanup = {}) {
     }
 
     const activityId = keep(session.media._ref)
-    const present = (session.people ?? []).filter(({_ref}) => !isLeftOut(_ref))
-    const people = [...new Map(present.map((person) => [keep(person._ref), person]))]
-    const place = session.location?._ref
+    const people = [...new Map((session.people ?? []).map((person) => [keep(person._ref), person]))]
+    const place = location?._ref
     result.push(
       compact({
         ...base(session),
@@ -206,9 +272,12 @@ export function convert(documents, categories, cleanup = {}) {
   }
 
   check(result, categories)
+  const trace = result.find((document) => mentions(textOf(document)))
+  if (trace) throw new Error(`${trace._id} still mentions what had to be left out`)
   return {
     documents: result,
     counts,
+    redacted,
     drafts: {
       unpublished: drafts.filter(({_id}) => !published.has(_id.slice(7))).length,
       edits: drafts.filter(({_id}) => published.has(_id.slice(7))).length,
@@ -255,10 +324,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error('Usage: node import/convert.mjs <export folder> <cleanup.json>')
     process.exit(1)
   }
-  const {documents, counts, drafts} = convert(
+  const cleanup = JSON.parse(readFileSync(cleanupFile, 'utf8'))
+  const {documents, counts, redacted, drafts} = convert(
     readLines(join(folder, 'data.ndjson')),
     readLines(STARTING_CATEGORIES),
-    JSON.parse(readFileSync(cleanupFile, 'utf8')),
+    cleanup,
   )
   const output = join(folder, 'converted.ndjson')
   writeFileSync(output, documents.map((document) => `${JSON.stringify(document)}\n`).join(''))
@@ -271,10 +341,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     `  ${counts.transcriptsWithMinutes} lost their minutes, ${counts.transcriptsWithPeople} their people.`,
   )
   console.log(`${counts.emptySessions} sessions with no activity and no notes were left out.`)
-  if (drafts.unpublished || drafts.edits) {
+  console.log(
+    `Left out on request: ${redacted.people} people, ${redacted.activities} activities with ` +
+      `${redacted.entries} entries, ${redacted.journals} journal entries and ` +
+      `${redacted.descriptions} descriptions. ${redacted.stripped} entries kept no notes or people.`,
+  )
+  if (cleanup.includeDrafts) {
+    console.log(
+      `Included ${drafts.unpublished} drafts never published (if not empty) and ${drafts.edits} edits.`,
+    )
+  } else if (drafts.unpublished || drafts.edits) {
     console.log(
       `Not converted: ${drafts.unpublished} drafts never published and ${drafts.edits} unpublished edits. ` +
-        'To include them, publish them in the old studio and export again.',
+        'To include them, set includeDrafts in the cleanup file.',
     )
   }
   console.log(`Wrote ${output}`)

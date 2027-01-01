@@ -113,10 +113,21 @@ test('a merged duplicate passes on its details and its links', () => {
   assert.equal(byId.s.media._ref, 'film')
 })
 
-test('drafts are counted, not converted', () => {
-  const {byId, drafts} = run([film, {...film, _id: 'drafts.film'}, {...film, _id: 'drafts.new'}])
+test('drafts are counted, and converted only when asked for', () => {
+  const documents = [
+    {...film, release_date: '1999-03-04'},
+    {...film, _id: 'drafts.film', title: 'A Better Title', release_date: undefined},
+    {...film, _id: 'drafts.new', title: 'A New Film'},
+    {...film, _id: 'drafts.empty', title: undefined},
+  ]
+  const {byId, drafts} = run(documents)
   assert.deepEqual(Object.keys(byId), ['film'])
-  assert.deepEqual(drafts, {unpublished: 1, edits: 1})
+  assert.deepEqual(drafts, {unpublished: 2, edits: 1})
+
+  const {byId: withDrafts} = run(documents, {includeDrafts: true})
+  assert.deepEqual(Object.keys(withDrafts), ['film', 'new'])
+  assert.equal(withDrafts.film.title, 'A Better Title')
+  assert.equal(withDrafts.film.year, 1999)
 })
 
 test('it stops when an activity has no category or a link is broken', () => {
@@ -124,32 +135,52 @@ test('it stops when an activity has no category or a link is broken', () => {
   assert.throws(() => run([{...film, location: link('gone')}]), /missing or the wrong type/)
 })
 
-test('people are merged, or left out along with the links to them', () => {
-  const person = (_id, name) => ({_id, _type: 'person', name, ...at})
+test('people are merged', () => {
+  const person = (_id) => ({_id, _type: 'person', name: 'Ann Lee', ...at})
+  const session = {_id: 's', _type: 'session', media: link('film'), ...at}
   const {byId} = run(
-    [
-      film,
-      person('ann', 'Ann Lee'),
-      person('ann2', 'Ann Lee'),
-      person('bo', 'Bo Ray'),
-      {
-        _id: 's',
-        _type: 'session',
-        startedAt: '2020-06-02T20:00:00Z',
-        media: link('film'),
-        people: [
-          {_key: 'a', ...link('ann2')},
-          {_key: 'b', ...link('bo')},
-        ],
-        ...at,
-      },
-    ],
-    {merge: {ann2: 'ann'}, leaveOut: ['bo']},
+    [film, person('ann'), person('ann2'), {...session, people: [{_key: 'a', ...link('ann2')}]}],
+    {merge: {ann2: 'ann'}},
   )
   assert.deepEqual(Object.keys(byId).sort(), ['ann', 'film', 's'])
   assert.deepEqual(
     byId.s.people.map(({_ref}) => _ref),
     ['ann'],
   )
-  assert.throws(() => run([film], {leaveOut: ['gone']}), /not a person/)
+})
+
+test('every trace of someone can be left out', () => {
+  const session = {_type: 'session', media: link('film'), minutes: 5, ...at}
+  const {byId, redacted} = run(
+    [
+      {...film, description: 'Bo liked it'},
+      {...film, _id: 'party', title: "Bo's party"},
+      {...film, _id: 'other', title: 'Bo Diddley'},
+      {_id: 'person-bo', _type: 'person', name: 'Bo Ray', ...at},
+      {_id: 'ann', _type: 'person', name: 'Ann Lee', ...at},
+      {...session, _id: 'atParty', media: link('party')},
+      {...session, _id: 'linked', notes: 'Fun.', people: [link('person-bo'), link('ann')]},
+      {...session, _id: 'mentioned', notes: 'With bo.'},
+      {...session, _id: 'unrelated', notes: 'About Bo Diddley.', people: [link('ann')]},
+      {...session, _id: 'journal', media: undefined, notes: 'Saw Bo.'},
+    ],
+    {redact: {people: ['person-bo'], mention: '\\bbo\\b', allow: 'bo diddley'}},
+  )
+  assert.deepEqual(Object.keys(byId).sort(), [
+    'ann',
+    'film',
+    'linked',
+    'mentioned',
+    'other',
+    'unrelated',
+  ])
+  assert.equal(byId.film.description, undefined)
+  for (const id of ['linked', 'mentioned']) {
+    assert.deepEqual(
+      [byId[id].minutes, byId[id].thoughts, byId[id].people],
+      [5, undefined, undefined],
+    )
+  }
+  assert.equal(byId.unrelated.people.length, 1)
+  assert.equal(redacted.stripped, 2)
 })
