@@ -1,30 +1,24 @@
-import {CheckmarkIcon} from '@sanity/icons/Checkmark'
 import {RefreshIcon} from '@sanity/icons/Refresh'
 import {SparklesIcon} from '@sanity/icons/Sparkles'
 import type {DocumentActionComponent, SanityDocument} from 'sanity'
+import {usePublishAll} from './usePublishAll'
 import {useMarkReady} from './useMarkReady'
 import {useStalled} from './useStalled'
 
 const hasFindings = (draft: SanityDocument | null) =>
   Array.isArray(draft?.findings) && draft.findings.length > 0
 
-/** The main button. It first has the memo read, then creates the entries from what you checked. */
+/** The main button. It has the memo read, creates the entries from what you checked, then publishes them. */
 export const CreateEntries: DocumentActionComponent = (props) => {
   const {draft} = props
   const {send, busy} = useMarkReady(props.draft, props.onComplete)
+  const publishAll = usePublishAll(draft)
   const status = draft?.status
   const reading = status === 'read' || status === 'reading'
   const creating = status === 'ready' || status === 'processing'
   const stalled = useStalled(reading || creating, draft?._updatedAt)
 
-  if (status === 'done') {
-    return {
-      label: 'Entries created',
-      icon: CheckmarkIcon,
-      disabled: true,
-      title: 'They are listed under “Entries from this memo”.',
-    }
-  }
+  if (status === 'done') return publishAll
   const create = creating || status === 'check' || status === 'error'
   if (busy === 'saving') {
     return {

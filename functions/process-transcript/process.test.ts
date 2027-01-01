@@ -324,7 +324,7 @@ test('publishing an entry includes what it links to, but never the transcript', 
   const {docs, session} = plan(dune)
   const drafts = new Map<string, Doc>(docs.map((doc) => [doc._id, doc]))
   drafts.set('drafts.memo1', {_id: 'drafts.memo1', _type: 'transcript', text: MEMO})
-  const found = await collectDrafts(session._id.replace('drafts.', ''), async (id) => drafts.get(id) as never)
+  const found = await collectDrafts([session._id.replace('drafts.', '')], async (id) => drafts.get(id) as never)
   expect(found.map((doc) => doc._type)).toEqual(['media', 'person', 'session'])
   const published = toPublished(found[2])
   expect(published._id).not.toContain('drafts.')

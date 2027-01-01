@@ -59,6 +59,7 @@ function studio(...answers: unknown[]) {
     patch: patcher,
     transaction: () => ({
       createIfNotExists: (doc: Doc) => store.set(doc._id, doc),
+      delete: (target: string) => store.delete(target),
       patch: (target: string, build: (patch: unknown) => unknown) => build(patcher(target)),
       commit: async () => undefined,
     }),
@@ -70,7 +71,8 @@ function studio(...answers: unknown[]) {
   const activities = () =>
     of('session').map(({media, title}) => {
       expect(title).toBeUndefined()
-      return store.get(`drafts.${(media as {_ref: string})._ref}`)?.title
+      const {_ref} = media as {_ref: string}
+      return (store.get(_ref) ?? store.get(`drafts.${_ref}`))?.title
     })
   return {
     memoPrompts,
@@ -122,6 +124,22 @@ test('what was checked is created without reading the memo again, and is not ask
   expect(fake.memoPrompts).toHaveLength(1)
 })
 
+test('what was confirmed is published, and only the entries stay drafts', async () => {
+  const fake = studio(first)
+  await fake.run('read')
+  await fake.run('ready')
+  for (const type of ['media', 'person', 'location']) {
+    expect(fake.of(type).length).toBeGreaterThan(0)
+    for (const doc of fake.of(type)) expect(doc._id).not.toMatch(/^drafts\./)
+  }
+  for (const doc of fake.of('session')) {
+    expect(doc._id).toMatch(/^drafts\./)
+    // Ordinary links, which the studio has nothing to say about.
+    expect(JSON.stringify([doc.media, doc.people, doc.location])).not.toContain('_weak')
+  }
+  expect(fake.transcript()._id).toBe('drafts.t1')
+})
+
 test('something marked as wrong is never created', async () => {
   const fake = studio(first)
   await fake.run('read')
@@ -149,6 +167,11 @@ test('a correction is given to the AI once, and the result is what gets created'
   expect(fake.memoPrompts[1]).toContain('WRONG, leave it out. work: Jaws')
   expect(JSON.stringify(fake.of('session')[0].thoughts)).toContain('Harriet')
   expect(fake.of('session')[1].reviewReasons).toContain('This was not in the list you checked.')
+  // So it waits for you, together with its entry.
+  expect(fake.of('media').map(({_id, title}) => [title, String(_id).startsWith('drafts.')])).toEqual([
+    ['Emma', false],
+    ['Surprise', true],
+  ])
   await fake.run('ready')
   expect(fake.memoPrompts).toHaveLength(2)
 })

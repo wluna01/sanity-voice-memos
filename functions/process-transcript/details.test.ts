@@ -5,6 +5,7 @@ import {onlyMissing, readDetails, wanted} from './details'
 import {MOST_BYTES, findCover} from './covers'
 import {fillDetails} from './lookup'
 import {processTranscript} from './process'
+import {withPublished} from './publish'
 import type {Doc, KnownCategory} from './types'
 
 const categories: KnownCategory[] = [
@@ -139,6 +140,7 @@ function fakeStudio(doc: Doc, answer: () => unknown) {
     patch: patcher,
     transaction: () => ({
       createIfNotExists: (created: Doc) => store.set(created._id, created),
+      delete: (id: string) => store.delete(id),
       patch: (id: string, build: (patch: unknown) => unknown) => build(patcher(id)),
       commit: async () => undefined,
     }),
@@ -194,13 +196,46 @@ test('a source that is down does not stop the other', async () => {
   vi.stubGlobal('fetch', async () => new Response('', {status: 429}))
   const down = fakeStudio(film, () => unknown)
   await fillDetails(down.client, film._id)
-  expect(down.now().lookupNote).toContain('Wikidata could not be reached')
+  expect(down.now().lookupNote).toContain('no answer from Wikidata')
+  expect(down.now().lookup).toBe('error')
 })
 
-test('nothing published is touched', async () => {
-  const studio = fakeStudio({...film, _id: 'm1'}, () => unknown)
+test('something published is filled in where it is, and so is who made it', async () => {
+  wikidata({id: 'Q1', time: '+2020-02-14T00:00:00Z'})
+  const studio = fakeStudio({...film, _id: 'm1', runtimeMinutes: 100}, () => unknown)
   await fillDetails(studio.client, 'm1')
-  expect(studio.prompt).not.toHaveBeenCalled()
+  expect(studio.now()).toMatchObject({_id: 'm1', year: 2020, runtimeMinutes: 100})
+  expect([...studio.store.keys()].filter((id) => id.startsWith('drafts.'))).toEqual([])
+  expect(JSON.stringify(studio.now().credits)).not.toContain('_weak')
+})
+
+test('a busy catalog is asked again after the time it names', async () => {
+  const get = wikidata({id: 'Q1', time: '+2020-02-14T00:00:00Z'})
+  get.mockResolvedValueOnce(new Response('', {status: 429, headers: {'retry-after': '0.01'}}))
+  const studio = fakeStudio(film, () => unknown)
+  await fillDetails(studio.client, film._id)
+  expect(studio.now()).toMatchObject({year: 2020, lookup: 'done'})
+})
+
+test('something the AI skipped is not reported as not found', async () => {
+  wikidata()
+  const studio = fakeStudio(film, () => ({items: []}))
+  await fillDetails(studio.client, film._id)
+  expect(studio.now().lookupNote).toContain('no answer from AI')
+  expect(studio.now().lookup).toBe('error')
+})
+
+test('a draft from an earlier run is published along with what links to it', async () => {
+  const creator = {_id: 'drafts.c1', _type: 'creator', _rev: 'x', kind: 'person', firstName: 'Ann'}
+  const credit = {_ref: 'c1', _type: 'reference', _weak: true, _strengthenOnPublish: {type: 'creator'}}
+  const work = media('film', {credits: [{creator: credit}]})
+  const client = {fetch: async () => [creator]} as unknown as SanityClient
+  const {docs, replaced} = await withPublished(client, [work], ['m1'])
+  expect(docs).toEqual([
+    {_id: 'c1', _type: 'creator', kind: 'person', firstName: 'Ann'},
+    {...work, _id: 'm1', credits: [{creator: {_ref: 'c1', _type: 'reference'}}]},
+  ])
+  expect(replaced).toEqual(['drafts.c1'])
 })
 
 test('a new transcript gets its details in the same run', async () => {
@@ -254,14 +289,24 @@ test('a surname keeps its particle', () => {
   expect(personCredit('Mononym')).toMatchObject({firstName: 'Mononym', lastName: null})
 })
 
-test('a cover is stored only if it is small and surely the right one', async () => {
+test('a cover is stored only if it is small and from an English edition of that very book', async () => {
   const upload = vi.fn(async () => ({_id: 'image-1'}))
   const client = {assets: {upload}} as unknown as SanityClient
   const book = media('book')
+  const edition = (title: string, fields: object, author = 'Zoe Example') => ({
+    title,
+    author_name: [author],
+    cover_i: 99,
+    editions: {docs: [{key: '/books/1', title: 'Emma', language: ['eng'], ...fields}]},
+  })
   const work = {role: 'author', episodes: false, makers: ['Zoë Example']}
   const docs = [
-    {key: '/works/1', title: 'Emma', author_name: ['Someone Else'], cover_i: 1},
-    {key: '/works/2', title: 'Emma', author_name: ['Zoe Example'], cover_i: 2},
+    edition('Emma', {cover_i: 1}, 'Someone Else'),
+    edition('Emma', {cover_i: 3, language: ['fre']}),
+    edition('Emma', {cover_i: 4, title: 'The Emma Cycle'}),
+    edition('Emma', {cover_i: 5, subtitle: 'Box set'}),
+    edition('Emma & Emma Returns', {cover_i: 6}),
+    edition('Emma', {cover_i: 2}),
   ]
   const serve = (large: number, medium: number) =>
     vi.fn(async (url: string) =>

@@ -19,6 +19,7 @@ import {
 import {addDetails, ask, isConflict} from './lookup'
 import {describePeople} from './people'
 import {EXTRACT} from './prompts'
+import {withPublished} from './publish'
 import type {Existing} from './types'
 
 const EXISTING = `{
@@ -154,10 +155,13 @@ async function createEntries(
     now: new Date().toISOString(),
     settled: settledBy(findings, existing),
   })
-  const docs = await addDetails(client, plan, entries, existing)
+  const detailed = await addDetails(client, plan, entries, existing)
+  // Only the entries wait for you, because they hold thoughts written by the AI.
+  const {docs, replaced} = await withPublished(client, detailed, plan.confirmed)
 
   const transaction = client.transaction()
   for (const planned of docs) transaction.createIfNotExists(planned)
+  for (const draft of replaced) transaction.delete(draft)
   const title = titleFrom(entries)
   transaction.patch(memo._id, (patch) =>
     // A title written by hand is kept.
@@ -169,5 +173,5 @@ async function createEntries(
     }),
   )
   await transaction.commit()
-  console.log(`Created ${docs.length} drafts for ${plan.sessionIds.length} entries.`)
+  console.log(`Created ${docs.length} documents for ${plan.sessionIds.length} entries.`)
 }

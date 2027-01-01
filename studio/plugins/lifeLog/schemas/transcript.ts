@@ -26,6 +26,15 @@ export const transcript = defineType({
     'A pasted voice memo. Always stays a draft, so it can never be read without signing in.',
   fields: [
     defineField({
+      name: 'entries',
+      title: 'Entries from this memo',
+      type: 'array',
+      description: 'Look through what I wrote for each one, then publish them all at once.',
+      of: [defineArrayMember({type: 'reference', to: [{type: 'session'}], weak: true})],
+      readOnly: true,
+      hidden: ({document}) => document?.status !== 'done',
+    }),
+    defineField({
       name: 'statedDate',
       title: 'The memo gives another date',
       type: 'date',
@@ -116,14 +125,6 @@ export const transcript = defineType({
       description: 'Fix this, then try again.',
       readOnly: true,
       hidden: ({value}) => !value,
-    }),
-    defineField({
-      name: 'entries',
-      title: 'Entries from this memo',
-      type: 'array',
-      of: [defineArrayMember({type: 'reference', to: [{type: 'session'}], weak: true})],
-      readOnly: true,
-      hidden: ({document}) => document?.status !== 'done',
     }),
     // The AI's answer, kept so that creating the entries uses exactly what was checked.
     defineField({name: 'reading', type: 'text', readOnly: true, hidden: true}),

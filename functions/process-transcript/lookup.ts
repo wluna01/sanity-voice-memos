@@ -18,8 +18,10 @@ import {
   type Values,
 } from './details'
 import {DRAFT, baseId, collapse} from './documents'
+import {resetPatience} from './http'
 import {fullName} from './people'
-import type {Raw} from './parse'
+import {isObject, list, type Raw} from './parse'
+import {pendingRefs, withPublished} from './publish'
 import {DETAILS} from './prompts'
 import {sameText} from './text'
 import type {Doc, Extracted, KnownCreator} from './types'
@@ -32,13 +34,27 @@ export function ask(client: SanityClient, instruction: string, instructionParams
   return client.agent.action.prompt({instruction, instructionParams, format: 'json', temperature: 0})
 }
 
+interface Answer {
+  answer: unknown
+  /** IDs of the targets it was asked about but gave no answer for. That is not the same as "not found". */
+  missed: string[]
+}
+
 /** Tried in this order, each at most once, so a gap that can't be filled never causes a loop. */
-const SOURCES: {name: string; find: (client: SanityClient, targets: Target[], known: Known) => Promise<unknown>}[] =
+const SOURCES: {name: string; find: (client: SanityClient, targets: Target[], known: Known) => Promise<Answer>}[] =
   [
     {
       name: 'AI',
       // One request covers everything, however many activities and places there are.
-      find: (client, targets, known) => ask(client, DETAILS, {items: describeItems(targets, known.categories)}),
+      find: async (client, targets, known) => {
+        const answer = await ask(client, DETAILS, {items: describeItems(targets, known.categories)})
+        const answered = new Set(
+          list(isObject(answer) ? answer.items : [])
+            .filter(isObject)
+            .map(({n}) => Number(n)),
+        )
+        return {answer, missed: targets.flatMap(({doc}, index) => (answered.has(index + 1) ? [] : [doc._id]))}
+      },
     },
     {
       name: 'Open Library',
@@ -70,35 +86,43 @@ async function oneByOne(
   known: Known,
   knows: string[],
   find: (work: Work) => Promise<Raw | null> | null,
-) {
+): Promise<Answer> {
   const found: Raw[] = []
+  const missed: string[] = []
   let asked = 0
+  let busy = false
   for (const [index, {doc}] of targets.entries()) {
     const category = categoryOf(doc, known.categories)
     if (doc._type !== 'media' || !category?.madeBy || !knows.some((field) => isEmpty(doc[field]))) continue
-    const request = find({
+    const work = {
       title: String(doc.title),
       role: category.madeBy.trim().toLowerCase(),
       episodes: category.sittings === 'episodes',
       ...(typeof doc.year === 'number' && {year: doc.year}),
-    })
-    if (!request) continue
-    try {
-      const work = await request
-      if (work) found.push({...work, n: index + 1, identified: true})
-    } catch (error) {
-      // Being turned away once means the rest would be too. Keep what was already found.
-      if (!found.length) throw error
-      break
     }
-    if (++asked === MOST_WORKS) break
+    // Turned away even after waiting, or enough for one run.
+    if (busy || asked === MOST_WORKS) {
+      missed.push(doc._id)
+      continue
+    }
+    try {
+      const request = find(work)
+      if (!request) continue
+      asked++
+      const facts = await request
+      if (facts) found.push({...facts, n: index + 1, identified: true})
+    } catch (error) {
+      console.error('Lookup failed:', error instanceof Error ? error.message : error)
+      busy = true
+      missed.push(doc._id)
+    }
   }
-  return {items: found}
+  return {answer: {items: found}, missed}
 }
 
 interface LookedUp {
   /** Per target ID: the values found, where each came from, and what to say about the rest. */
-  results: Map<string, {values: Values; filledIn: string[]; lookupNote?: string}>
+  results: Map<string, {values: Values; filledIn: string[]; lookupNote?: string; failed: Set<string>}>
   created: Doc[]
 }
 
@@ -114,7 +138,12 @@ async function addCovers(
   for (const {doc} of targets) {
     const category = categoryOf(doc, known.categories)
     if (doc._type !== 'media' || !category?.madeBy || !hasCovers(category) || !isEmpty(doc.cover)) continue
-    if (++asked > MOST_WORKS) break
+    const result = results.get(doc._id)!
+    const source = category.madeBy === 'author' ? 'Open Library' : 'TVmaze'
+    if (++asked > MOST_WORKS) {
+      result.failed.add(source)
+      continue
+    }
     try {
       const found = await findCover(client, doc, {
         role: category.madeBy.trim().toLowerCase(),
@@ -122,11 +151,10 @@ async function addCovers(
         makers: makersOf(doc, [...known.creators, ...(created as KnownCreator[])]),
       })
       if (!found) continue
-      const result = results.get(doc._id)!
       result.values.cover = found.cover
       result.filledIn.push(...labelsFor({cover: found.cover}, found.from))
     } catch (error) {
-      // Nothing else depends on a cover.
+      result.failed.add(source)
       console.error('Cover failed:', error instanceof Error ? error.message : error)
     }
   }
@@ -135,9 +163,9 @@ async function addCovers(
 /** Works through the sources, asking each only for what is still empty. */
 async function lookUp(client: SanityClient, targets: Target[], known: Known): Promise<LookedUp> {
   const created = new Map<string, Doc>()
-  const failed: string[] = []
+  resetPatience()
   const results: LookedUp['results'] = new Map(
-    targets.map(({doc}) => [doc._id, {values: {}, filledIn: []}]),
+    targets.map(({doc}) => [doc._id, {values: {}, filledIn: [], failed: new Set()}]),
   )
   const soFar = () =>
     targets.map(({doc, clues}) => ({clues, doc: {...doc, ...results.get(doc._id)!.values} as Doc}))
@@ -146,7 +174,9 @@ async function lookUp(client: SanityClient, targets: Target[], known: Known): Pr
     const open = soFar().filter(({doc}) => wanted(doc, known.categories).length)
     if (!open.length) break
     try {
-      const found = readDetails(await find(client, open, known), open, known, name)
+      const {answer, missed} = await find(client, open, known)
+      for (const id of missed) results.get(id)!.failed.add(name)
+      const found = readDetails(answer, open, known, name)
       for (const [id, values] of found.values) {
         const result = results.get(id)!
         Object.assign(result.values, values)
@@ -156,7 +186,7 @@ async function lookUp(client: SanityClient, targets: Target[], known: Known): Pr
     } catch (error) {
       // One source being down is no reason to lose what the others know.
       console.error(`${name} failed:`, error instanceof Error ? error.message : error)
-      failed.push(name)
+      for (const {doc} of open) results.get(doc._id)!.failed.add(name)
     }
   }
 
@@ -164,10 +194,15 @@ async function lookUp(client: SanityClient, targets: Target[], known: Known): Pr
 
   for (const {doc} of soFar()) {
     const open = stillOpen(doc, known.categories)
-    if (!open.length) continue
-    results.get(doc._id)!.lookupNote =
-      `Not found: ${open.join(', ')}.` +
-      (failed.length ? ` ${failed.join(' and ')} could not be reached, so it may help to try again.` : '')
+    const result = results.get(doc._id)!
+    const failed = [...result.failed]
+    if (!open.length) result.failed.clear()
+    else if (!failed.length) result.lookupNote = `Not found: ${open.join(', ')}.`
+    else {
+      result.lookupNote =
+        `The lookup was cut short: no answer from ${failed.join(' or ')}. Still empty: ${open.join(', ')}. ` +
+        'Choose “Fill in details” in the menu to try again.'
+    }
   }
   return {results, created: [...created.values()]}
 }
@@ -197,8 +232,13 @@ export async function addDetails(
   const {results, created} = await lookUp(client, targets, context)
   const filled = new Map(
     targets.map(({doc}) => {
-      const {values, filledIn, lookupNote} = results.get(doc._id)!
-      const changes = {...values, ...(filledIn.length && {filledIn}), ...(lookupNote && {lookupNote})}
+      const {values, filledIn, lookupNote, failed} = results.get(doc._id)!
+      const changes = {
+        ...values,
+        ...(filledIn.length && {filledIn}),
+        ...(lookupNote && {lookupNote}),
+        ...(failed.size && {lookup: 'error'}),
+      }
       return [doc._id, {...doc, ...changes} as Doc]
     }),
   )
@@ -235,10 +275,8 @@ function cluesIn(doc: Doc, known: Known): string[] {
   return [...makersOf(doc, known.creators), ...places]
 }
 
-/** Answers the Fill in details button on an activity or place. Only empty fields are filled. */
+/** Answers the Fill in details button on an activity or place, published or not. Only empty fields are filled. */
 export async function fillDetails(client: SanityClient, id: string): Promise<void> {
-  // The button always works on a draft, so nothing published changes without you.
-  if (!id.startsWith(DRAFT)) return
   const read = () => client.fetch<Doc | null>('*[_id == $id][0]', {id})
   const doc = await read()
   if (doc?.lookup !== 'wanted') return
@@ -262,15 +300,22 @@ export async function fillDetails(client: SanityClient, id: string): Promise<voi
     const values = onlyMissing(latest, result.values)
     const kept = labelsIn(result.filledIn, values)
     const before = Array.isArray(latest.filledIn) ? (latest.filledIn as string[]) : []
-    const used = JSON.stringify(values)
+    // Whoever made it has nothing of its own to review, so it is published right away.
+    const refs = pendingRefs(values)
+    const linked = await withPublished(
+      client,
+      created.filter((doc) => refs.includes(baseId(doc._id))),
+      refs,
+    )
     const transaction = client.transaction()
-    for (const doc of created) if (used.includes(baseId(doc._id))) transaction.createIfNotExists(doc)
+    for (const doc of linked.docs) transaction.createIfNotExists(doc)
+    for (const draft of linked.replaced) transaction.delete(draft)
     transaction.patch(id, (patch) =>
       patch.set({
-        ...values,
+        ...(linked.firm(values) as Values),
         ...(kept.length && {filledIn: [...new Set([...before, ...kept])]}),
         ...(result.lookupNote && {lookupNote: result.lookupNote}),
-        lookup: 'done',
+        lookup: result.failed.size ? 'error' : 'done',
       }),
     )
     await transaction.commit()

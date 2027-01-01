@@ -15,9 +15,9 @@ export const FillDetails: DocumentActionComponent = ({id, draft, published, type
   const client = useClient({apiVersion: '2025-02-19'})
   const toast = useToast()
   const [sending, setSending] = useState(false)
-  const running = draft?.lookup === 'wanted' || draft?.lookup === 'running'
-  const stalled = useStalled(running, draft?._updatedAt)
   const doc = draft ?? published
+  const running = doc?.lookup === 'wanted' || doc?.lookup === 'running'
+  const stalled = useStalled(running, doc?._updatedAt)
   const ready = type === 'location' ? !!doc?.place : !!doc?.title && !!doc.category
 
   const send = async () => {
@@ -38,11 +38,11 @@ export const FillDetails: DocumentActionComponent = ({id, draft, published, type
           await wait(500)
         }
       }
-      const {_rev, _updatedAt, ...copy} = doc
+      // Something published is filled in where it is, so that it doesn't need publishing again.
       await client
-        .transaction()
-        .createIfNotExists({...copy, _id: draftId})
-        .patch(draftId, (patch) => patch.set({lookup: 'wanted'}).unset(['lookupNote']))
+        .patch(draft ? draftId : id)
+        .set({lookup: 'wanted'})
+        .unset(['lookupNote'])
         .commit()
     } catch (error) {
       toast.push({
@@ -58,7 +58,11 @@ export const FillDetails: DocumentActionComponent = ({id, draft, published, type
 
   const busy = sending || (running && !stalled)
   return {
-    label: busy ? 'Filling in details…' : 'Fill in details',
+    label: busy
+      ? 'Filling in details…'
+      : doc?.lookup === 'error'
+        ? 'Fill in details (try again)'
+        : 'Fill in details',
     icon: SparklesIcon,
     disabled: busy || !ready,
     title: ready

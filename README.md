@@ -1,6 +1,6 @@
 # Voice memos to Sanity
 
-Paste a voice memo transcript into the studio and choose Read transcript. It lists what it understood for you to check. Create entries then drafts the entries from that list.
+Paste a voice memo transcript into the studio and choose Read transcript. It lists what it understood for you to check. Create entries then drafts the entries from that list. The activities, creators, people and places they link to are published right away. The entries stay drafts until you press Publish on the transcript.
 
 - `studio/`: the Sanity Studio. Types and the review list are in `studio/plugins/lifeLog`.
 - `functions/process-transcript/`: the Sanity Function that reads a transcript and writes draft entries.

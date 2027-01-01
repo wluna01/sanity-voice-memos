@@ -1,8 +1,8 @@
 import {PublishIcon} from '@sanity/icons/Publish'
 import {useToast} from '@sanity/ui/toast'
 import {useState} from 'react'
-import {type DocumentActionComponent, type SanityDocument, useClient} from 'sanity'
-import {collectDrafts, toPublished} from './linkedDrafts'
+import {type DocumentActionComponent, useClient} from 'sanity'
+import {publishDrafts} from './linkedDrafts'
 
 /**
  * Publishes an entry together with the new activity, people and so on that it links to.
@@ -17,20 +17,7 @@ export const PublishWithLinked: DocumentActionComponent = ({id, draft, onComplet
     if (!draft) return
     setPublishing(true)
     try {
-      // The open form can be a moment ahead of the server, so this entry comes from the form.
-      const drafts = await collectDrafts(id, async (draftId) =>
-        draftId === draft._id
-          ? draft
-          : client.fetch<SanityDocument | null>(
-              '*[_id == $draftId][0]',
-              {draftId},
-              {perspective: 'raw'},
-            ),
-      )
-      const transaction = client.transaction()
-      for (const doc of drafts) transaction.createOrReplace(toPublished(doc)).delete(doc._id)
-      await transaction.commit()
-      const others = drafts.length - 1
+      const others = (await publishDrafts(client, [id], draft)) - 1
       toast.push({
         status: 'success',
         title: others > 0 ? `Published, with ${others} linked` : 'Published',
