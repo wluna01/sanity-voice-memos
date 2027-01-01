@@ -1,7 +1,7 @@
 import type {SanityClient} from '@sanity/client'
-import {getJson} from './catalogs'
+import {getJson} from './http'
 import {isObject, list, text} from './parse'
-import {sameText, withoutAccents} from './text'
+import {containsPhrase, sameText, withoutAccents} from './text'
 import type {Doc} from './types'
 
 /** Covers are stored in Sanity, so each one has to be small. */
@@ -14,19 +14,42 @@ export interface CoverSource {
   page: string
 }
 
-/** A book needs a known author, because many books share a title. */
+const SEVERAL_BOOKS = /\b(box(ed)? set|omnibus|\d+ books|books \d)/i
+
+/**
+ * The cover of an English edition of this very book. The cover Open Library shows for a book as a whole can be
+ * of any translation, or of a volume with several books in it. The author must be known, because many books
+ * share a title.
+ */
 export async function bookCover(title: string, authors: string[]): Promise<CoverSource | null> {
   if (!authors.length) return null
   const wanted = authors.map(withoutAccents)
-  const params = new URLSearchParams({title, fields: 'key,title,author_name,cover_i', limit: '20'})
+  const quoted = (words: string) => `"${words.replaceAll('"', ' ')}"`
+  const params = new URLSearchParams({
+    // For each book, "editions" then holds the edition that fits these words best.
+    q: `title:${quoted(title)} author:${quoted(authors[0])} language:eng`,
+    lang: 'en',
+    // Without the book's own key, no editions come back.
+    fields: 'key,title,author_name,editions,editions.key,editions.title,editions.subtitle,editions.language,editions.cover_i',
+    limit: '10',
+  })
   const body = await getJson(`https://openlibrary.org/search.json?${params}`)
   const book = (isObject(body) ? list(body.docs) : [])
     .filter(isObject)
+    .filter((work) => list(work.author_name).some((name) => wanted.includes(withoutAccents(String(name)))))
+    // "Dune Messiah & Children of Dune" is another book. "Cien años de soledad" may be this one.
+    .filter((work) => {
+      const name = text(work.title) ?? ''
+      return sameText(name, title) || !containsPhrase(name, title)
+    })
+    .flatMap((work) => (isObject(work.editions) ? list(work.editions.docs) : []))
+    .filter(isObject)
     .find(
-      (doc) =>
-        doc.cover_i &&
-        sameText(text(doc.title), title) &&
-        list(doc.author_name).some((name) => wanted.includes(withoutAccents(String(name)))),
+      (edition) =>
+        edition.cover_i &&
+        list(edition.language).includes('eng') &&
+        sameText(text(edition.title), title) &&
+        !SEVERAL_BOOKS.test(text(edition.subtitle) ?? ''),
     )
   if (!book) return null
   const image = `https://covers.openlibrary.org/b/id/${Number(book.cover_i)}`

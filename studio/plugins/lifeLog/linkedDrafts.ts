@@ -1,4 +1,4 @@
-import type {SanityDocument} from 'sanity'
+import type {SanityClient, SanityDocument} from 'sanity'
 
 type PublishedDocument = {_id: string; _type: string; [field: string]: unknown}
 
@@ -6,6 +6,8 @@ const DRAFT = 'drafts.'
 
 /** Types that may be published along with an entry. Transcripts are left out on purpose. */
 const PUBLISHABLE = ['session', 'media', 'category', 'creator', 'person', 'location']
+
+const NAMES: Record<string, string> = {session: 'The entry', media: 'The activity'}
 
 const REQUIRED: Record<string, string[]> = {
   session: ['date'],
@@ -37,9 +39,9 @@ function strengthen(value: unknown): unknown {
   )
 }
 
-/** Collects the draft and every draft it links to, with linked documents first. */
+/** Collects the drafts and every draft they link to, with linked documents first. */
 export async function collectDrafts(
-  id: string,
+  ids: string[],
   fetchDraft: (draftId: string) => Promise<SanityDocument | null | undefined>,
 ): Promise<SanityDocument[]> {
   const seen = new Set<string>()
@@ -52,7 +54,7 @@ export async function collectDrafts(
     for (const ref of pendingRefs(draft)) await visit(ref)
     found.push(draft)
   }
-  await visit(id)
+  for (const id of ids) await visit(id)
   return found
 }
 
@@ -63,10 +65,37 @@ export function toPublished(draft: SanityDocument): PublishedDocument {
   const required = isGroup ? ['name'] : REQUIRED[draft._type]
   const missing = required.filter((field) => !draft[field])
   if (draft._type === 'session' && !draft.media && !draft.title) missing.push('activity')
-  if (missing.length) throw new Error(`The ${draft._type} is missing: ${missing.join(', ')}.`)
+  if (missing.length) {
+    const name = draft.title ?? draft.date ?? ''
+    throw new Error(
+      `${NAMES[draft._type] ?? `The ${draft._type}`} ${name} is missing: ${missing.join(', ')}.`,
+    )
+  }
   const {_rev, _updatedAt, reviewReasons, lookup, lookupNote, ...rest} = draft
   return {
     ...(strengthen(rest) as typeof rest),
     _id: draft._id.slice(DRAFT.length),
   }
+}
+
+/** Publishes the drafts with these IDs, and every draft they link to, all at once. Returns how many. */
+export async function publishDrafts(
+  client: SanityClient,
+  ids: string[],
+  // An open form can be a moment ahead of the server.
+  open?: SanityDocument,
+): Promise<number> {
+  const drafts = await collectDrafts(ids, async (draftId) =>
+    draftId === open?._id
+      ? open
+      : client.fetch<SanityDocument | null>(
+          '*[_id == $draftId][0]',
+          {draftId},
+          {perspective: 'raw'},
+        ),
+  )
+  const transaction = client.transaction()
+  for (const doc of drafts) transaction.createOrReplace(toPublished(doc)).delete(doc._id)
+  if (drafts.length) await transaction.commit()
+  return drafts.length
 }

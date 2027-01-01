@@ -1,3 +1,4 @@
+import {getJson} from './http'
 import {isObject, list, text, type Raw} from './parse'
 import {sameText, withoutAccents} from './text'
 
@@ -5,16 +6,6 @@ import {sameText, withoutAccents} from './text'
  * Free catalogs that need no key. Each answers only when exactly one work fits the title, in the same form as
  * the AI's answer.
  */
-const TIMEOUT = 8000
-
-export async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url, {
-    headers: {'User-Agent': 'voice-memos-to-sanity/1.0 (personal life log, a few requests a day)'},
-    signal: AbortSignal.timeout(TIMEOUT),
-  })
-  if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}.`)
-  return response.json()
-}
 
 const PARTICLES = /^(da|de|del|della|den|der|di|du|la|le|van|von)$/i
 

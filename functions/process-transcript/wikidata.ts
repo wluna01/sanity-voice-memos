@@ -1,4 +1,5 @@
 import {personCredit} from './catalogs'
+import {getJson, pause} from './http'
 import {isObject, list, type Raw} from './parse'
 import {sameText} from './text'
 
@@ -7,9 +8,6 @@ import {sameText} from './text'
  * (CC0). It only answers when exactly one work fits, so it never picks between two films with the same title.
  */
 const API = 'https://www.wikidata.org/w/api.php'
-// Wikimedia asks for a descriptive name. Nothing personal goes in it.
-const USER_AGENT = 'voice-memos-to-sanity/1.0 (personal life log, a few requests a day)'
-const TIMEOUT = 8000
 
 /** Which property names the maker, by the role set on the category. */
 const MAKERS: Record<string, string> = {
@@ -48,13 +46,12 @@ interface Entity {
 }
 
 async function call(params: Record<string, string>): Promise<Raw> {
-  const response = await fetch(`${API}?${new URLSearchParams({...params, format: 'json', formatversion: '2'})}`, {
-    headers: {'User-Agent': USER_AGENT},
-    signal: AbortSignal.timeout(TIMEOUT),
-  })
-  if (!response.ok) throw new Error(`Wikidata answered ${response.status}.`)
-  const body: unknown = await response.json()
-  if (!isObject(body) || body.error) throw new Error('Wikidata gave an answer that could not be read.')
+  const url = `${API}?${new URLSearchParams({...params, format: 'json', formatversion: '2'})}`
+  let body = await getJson(url)
+  // Some trouble is reported inside an ordinary answer, and is usually over in a moment.
+  if (isObject(body) && body.error && (await pause(5000))) body = await getJson(url)
+  if (!isObject(body)) throw new Error('Wikidata gave an answer that could not be read.')
+  if (body.error) throw new Error(`Wikidata: ${isObject(body.error) ? body.error.code : 'unknown error'}`)
   return body
 }
 

@@ -1,6 +1,6 @@
 import {PinIcon} from '@sanity/icons/Pin'
 import {defineField, defineType} from 'sanity'
-import {lookupFields, lookupFieldset} from './lookupFields'
+import {lookupFields, lookupFieldset, lookupNoteField} from './lookupFields'
 import {linkedList} from '../LinkedList'
 
 const KINDS = [
@@ -31,6 +31,7 @@ export const location = defineType({
   ],
   fieldsets: [{name: 'where', title: 'Where', options: {columns: 2}}, lookupFieldset],
   fields: [
+    lookupNoteField,
     defineField({name: 'place', type: 'string', validation: (rule) => rule.required()}),
     defineField({name: 'kind', title: 'Kind of place', type: 'string', options: {list: KINDS}}),
     defineField({

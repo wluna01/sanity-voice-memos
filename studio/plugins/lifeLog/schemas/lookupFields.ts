@@ -1,4 +1,5 @@
 import {defineArrayMember, defineField} from 'sanity'
+import {Note} from '../Notes'
 
 /** Closed until you want to know where the details came from. */
 export const lookupFieldset = {
@@ -6,6 +7,16 @@ export const lookupFieldset = {
   title: 'Where the details came from',
   options: {collapsible: true, collapsed: true},
 }
+
+/** Goes first in the form, so that a lookup that was cut short is not mistaken for one that found nothing. */
+export const lookupNoteField = defineField({
+  name: 'lookupNote',
+  title: 'Some details are missing',
+  type: 'string',
+  readOnly: true,
+  hidden: ({value}) => !value,
+  components: {input: Note},
+})
 
 /** Says which details were looked up, and where. Shared by activities and locations. */
 export const lookupFields = [
@@ -19,15 +30,6 @@ export const lookupFields = [
     description:
       '“AI” means from its memory, without looking it up. Remove one once you have checked it.',
     hidden: ({value}) => !value?.length,
-  }),
-  defineField({
-    name: 'lookupNote',
-    fieldset: 'lookup',
-    title: 'Not filled in',
-    type: 'string',
-    description: 'Cleared when you publish.',
-    readOnly: true,
-    hidden: ({value}) => !value,
   }),
   defineField({
     name: 'lookup',

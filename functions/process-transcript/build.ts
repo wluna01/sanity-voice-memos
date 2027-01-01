@@ -30,6 +30,8 @@ export interface Plan {
   docs: Doc[]
   /** Published-style IDs of every session this transcript led to, including ones from an earlier run. */
   sessionIds: string[]
+  /** IDs of the unpublished activities, people and places you confirmed on the checklist. */
+  confirmed: string[]
 }
 
 /**
@@ -48,6 +50,10 @@ export function buildPlan(options: {
   const {transcript, entries, mentioned, existing, now, settled} = options
   const created = new Map<string, Doc>()
   const sessionIds: string[] = []
+  const confirmed = new Set<string>()
+  const confirm = (target: ReturnType<typeof link> | undefined) => {
+    if (target && '_weak' in target) confirmed.add(target._ref)
+  }
 
   const media = collapse(existing.media)
   const categories = collapse(existing.categories)
@@ -118,7 +124,7 @@ export function buildPlan(options: {
       if (others.length) reasons.push(`More than one activity is called "${entry.title}".`)
       if (match) {
         mediaLink = link('media', match._id, match.published)
-        if (!match.published) reasons.push(`"${entry.title}" itself has not been reviewed yet.`)
+        if (!match.published) unless(seen).push(`"${entry.title}" itself has not been reviewed yet.`)
       } else {
         const id = makeId('media', categoryId, normalize(entry.title))
         if (!created.has(id)) {
@@ -131,6 +137,7 @@ export function buildPlan(options: {
         }
         mediaLink = link('media', id, false)
       }
+      if (seen) confirm(mediaLink)
       if (!entry.titleAsHeard || !containsPhrase(transcript.text, entry.titleAsHeard)) {
         unless(seen).push('The title was not found in the transcript.')
       } else if (entry.partOf) {
@@ -186,7 +193,9 @@ export function buildPlan(options: {
       if (resolution.kind === 'unclear') return []
       if (resolution.kind === 'known') {
         const known = people.find((doc) => doc._id === resolution.person._id)!
-        return [link('person', known._id, known.published)]
+        const target = link('person', known._id, known.published)
+        if (settled?.person(person)) confirm(target)
+        return [target]
       }
       const {firstName, lastName, context} = person
       const id = makeId('person', ...personKey(person))
@@ -197,6 +206,7 @@ export function buildPlan(options: {
         ...(lastName && {lastName}),
         ...(context && {context}),
       })
+      if (settled?.person(person)) confirm(link('person', id, false))
       return [link('person', id, false)]
     })
     const locationLink = entry.location
@@ -209,6 +219,8 @@ export function buildPlan(options: {
           unless(settled?.place(entry.location)),
         )
       : undefined
+
+    if (entry.location && settled?.place(entry.location)) confirm(locationLink)
 
     const id = makeId('session', baseId(transcript._id), categoryId, normalize(entry.title), date)
     if (
@@ -253,5 +265,5 @@ export function buildPlan(options: {
       .flat()
       .map((doc) => baseId(doc._id)),
   )
-  return {docs: [...created.values()].filter((doc) => !known.has(baseId(doc._id))), sessionIds}
+  return {docs: [...created.values()].filter((doc) => !known.has(baseId(doc._id))), sessionIds, confirmed: [...confirmed]}
 }
