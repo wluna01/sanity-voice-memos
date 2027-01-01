@@ -41,14 +41,34 @@ step again. Check the name before confirming, because deleting a dataset can't b
 
 ## 3. The real import
 
-The export is a backup of what is already in the new project.
+The first lines make a backup of what is already in the new project, and compare it with the old data
+so that nothing is added twice. Drafts are included.
 
 ```sh
-npm run categories
+mkdir -p import/private/current
 npx sanity datasets export production import/private/before-import.tar.gz
-npx sanity datasets import import/private/old/converted.ndjson --dataset production
+tar -xzf import/private/before-import.tar.gz -C import/private/current --strip-components=1
+node import/match.mjs import/private/old import/private/current
+```
+
+It lists activities, people, creators, places and categories that are already there. Imported entries
+will point to those, and nothing in them is overwritten or deleted. For each uncertain one, say what
+it is in `import/private/old/decisions.json`, then run the last line again:
+
+```json
+{"<old ID>": "<existing ID>", "<another old ID>": "separate"}
+```
+
+Then import, and fill any empty fields of the documents that were already there:
+
+```sh
+npx sanity datasets import import/private/old/to-import.ndjson --dataset production
+npx sanity exec import/fill.ts --with-user-token -- production import/private/old
 npx sanity documents validate --dataset production
 ```
 
 The import refuses to overwrite a document that already exists. If it stops partway, don't edit
 anything in the studio, and run the import line again with `--replace` added.
+
+To rehearse this step, put a copy of the real dataset in `import-test` first, and use `import-test`
+in place of `production` in the import and fill lines.
