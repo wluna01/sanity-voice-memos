@@ -27,3 +27,6 @@
 
 # Dotenv and similar local-only files
 *.local
+
+# Personal data from the old studio. This repository is public.
+/import/private
