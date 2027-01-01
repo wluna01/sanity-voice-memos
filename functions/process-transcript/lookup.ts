@@ -21,6 +21,7 @@ import {DRAFT, baseId, collapse} from './documents'
 import {resetPatience} from './http'
 import {fullName} from './people'
 import {isObject, list, type Raw} from './parse'
+import {describeAreas, describePlace} from './places'
 import {pendingRefs, withPublished} from './publish'
 import {DETAILS} from './prompts'
 import {sameText} from './text'
@@ -47,7 +48,10 @@ const SOURCES: {name: string; find: (client: SanityClient, targets: Target[], kn
       name: 'AI',
       // One request covers everything, however many activities and places there are.
       find: async (client, targets, known) => {
-        const answer = await ask(client, DETAILS, {items: describeItems(targets, known.categories)})
+        const answer = await ask(client, DETAILS, {
+          areas: describeAreas(known.locations),
+          items: describeItems(targets, known.categories, known.locations),
+        })
         const answered = new Set(
           list(isObject(answer) ? answer.items : [])
             .filter(isObject)
@@ -256,7 +260,7 @@ export async function addDetails(
 const KNOWN = `{
   "categories": *[_type == "category"]{_id, name, sittings, madeBy},
   "creators": *[_type == "creator"]{_id, kind, firstName, lastName, name},
-  "locations": *[_type == "location"]{_id, place, city}
+  "locations": *[_type == "location"]{_id, place, kind, country, "within": within._ref, city}
 }`
 
 function makersOf(doc: Doc, creators: KnownCreator[]): string[] {
@@ -269,9 +273,10 @@ function makersOf(doc: Doc, creators: KnownCreator[]): string[] {
 /** Who made it and where it is, to help recognize an activity. */
 function cluesIn(doc: Doc, known: Known): string[] {
   const place = JSON.stringify(doc.location ?? null)
-  const places = collapse(known.locations)
+  const locations = collapse(known.locations)
+  const places = locations
     .filter(({_id}) => place.includes(`"${_id}"`))
-    .flatMap(({place: name, city}) => [name, city].filter(Boolean).join(', ') || [])
+    .flatMap((location) => describePlace(location, locations) || [])
   return [...makersOf(doc, known.creators), ...places]
 }
 
@@ -302,11 +307,14 @@ export async function fillDetails(client: SanityClient, id: string): Promise<voi
     const before = Array.isArray(latest.filledIn) ? (latest.filledIn as string[]) : []
     // Whoever made it has nothing of its own to review, so it is published right away.
     const refs = pendingRefs(values)
-    const linked = await withPublished(
-      client,
-      created.filter((doc) => refs.includes(baseId(doc._id))),
-      refs,
-    )
+    // A new place can come with a new neighborhood, and that with a new city.
+    const needed = new Set<Doc>()
+    for (let next = refs; next.length; ) {
+      const found = created.filter((doc) => next.includes(baseId(doc._id)) && !needed.has(doc))
+      for (const doc of found) needed.add(doc)
+      next = pendingRefs(found)
+    }
+    const linked = await withPublished(client, [...needed], refs)
     const transaction = client.transaction()
     for (const doc of linked.docs) transaction.createIfNotExists(doc)
     for (const draft of linked.replaced) transaction.delete(draft)

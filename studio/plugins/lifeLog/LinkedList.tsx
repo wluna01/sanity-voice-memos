@@ -10,11 +10,26 @@ interface Linked {
   progress?: string
   year?: number
   thoughts?: string
+  /** Only if it is somewhere inside the place that is open. */
+  place?: string
 }
 
+type ListedType = 'session' | 'media' | 'location'
+
 // Looked up from the links that already exist, so nothing has to be stored or kept in step.
-const LINKED = `*[_type == $type && references($id)] | order(date desc, title asc) {
-  _id, "title": coalesce(media->title, title), date, progress, year, "thoughts": pt::text(thoughts)
+// A city also lists what happened in its neighborhoods, and at the places in them. Something that stays in one
+// place, such as a restaurant, has its location on the activity instead of on each entry.
+const LINKED = `*[_type == $type && (
+  references($id) || ($parent == "location" && $id in [
+    location->within._ref, location->within->within._ref,
+    media->location._ref, media->location->within._ref, media->location->within->within._ref
+  ])
+)] | order(date desc, title asc, place asc) {
+  _id, "title": coalesce(media->title, title, place), date, progress, year, "thoughts": pt::text(thoughts),
+  "place": select(
+    $parent == "location" && coalesce(location, media->location)._ref != $id =>
+      coalesce(location, media->location)->place
+  )
 }`
 
 const PROGRESS: Record<string, string> = {
@@ -26,16 +41,16 @@ const PROGRESS: Record<string, string> = {
 
 const shorten = (text: string) => (text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text)
 
-function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
+function LinkedList({type, title}: {type: ListedType; title: string}) {
   const client = useClient({apiVersion: '2025-02-19'})
   const documentId = useFormValue(['_id']) as string | undefined
-  const parent = useFormValue(['_type'])
+  const parent = useFormValue(['_type']) as string | undefined
   const id = documentId && getPublishedId(documentId)
   const [loaded, setLoaded] = useState<{id: string; items: Linked[] | null}>()
 
   useEffect(() => {
     if (!id) return undefined
-    const params = {type, id}
+    const params = {type, id, parent: parent ?? ''}
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = () =>
@@ -63,7 +78,7 @@ function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
       clearTimeout(timer)
       changes.unsubscribe()
     }
-  }, [client, id, type])
+  }, [client, id, type, parent])
 
   const current = loaded && loaded.id === id ? loaded : undefined
   const items = current?.items
@@ -96,6 +111,7 @@ function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
                 item.date,
                 item.progress && PROGRESS[item.progress],
                 item.year,
+                item.place,
               ]
                 .filter(Boolean)
                 .join(' · ') || 'No date'}
@@ -112,8 +128,8 @@ function LinkedList({type, title}: {type: 'session' | 'media'; title: string}) {
   )
 }
 
-/** Adds a live list to the end of a form, of the entries or activities that link to the document. */
-export const linkedList = (type: 'session' | 'media', title: string): DecorationMember => ({
+/** Adds a live list to the end of a form, of the entries, activities or places that link to the document. */
+export const linkedList = (type: ListedType, title: string): DecorationMember => ({
   kind: 'decoration',
   key: `linked-${type}`,
   component: <LinkedList type={type} title={title} />,

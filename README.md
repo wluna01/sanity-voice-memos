@@ -4,7 +4,7 @@ Paste a voice memo transcript into the studio and choose Read transcript. It lis
 
 - `studio/`: the Sanity Studio. Types and the review list are in `studio/plugins/lifeLog`.
 - `functions/process-transcript/`: the Sanity Function that reads a transcript and writes draft entries.
-  It also fills in release dates, makers, lengths and places: first the AI, then Open Library, TVmaze and Wikidata for what is still empty. Books and shows get a cover from Open Library and TVmaze.
+  It also fills in release dates, makers, lengths and places: first the AI (which also links a place to its neighborhood and city), then Open Library, TVmaze and Wikidata for what is still empty. Books and shows get a cover from Open Library and TVmaze.
 - `sanity.blueprint.ts`: how that function is deployed.
 
 ## Run the studio
