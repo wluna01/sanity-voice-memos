@@ -1,9 +1,11 @@
-import {afterEach, expect, test, vi} from 'vitest'
+import {afterEach, describe, expect, test, vi} from 'vitest'
 import type {SanityClient} from '@sanity/client'
 import {findBook, findShow, personCredit} from './catalogs'
 import {onlyMissing, readDetails, wanted} from './details'
+import {baseId} from './documents'
 import {MOST_BYTES, findCover} from './covers'
 import {fillDetails} from './lookup'
+import {describeAreas} from './places'
 import {processTranscript} from './process'
 import {withPublished} from './publish'
 import type {Doc, KnownCategory} from './types'
@@ -78,13 +80,96 @@ test('a place gets its position, but never a home', () => {
   const place = {name: 'Test Museum', kind: 'museum', city: 'Springfield', country: 'Exampleland', lat: 10, lng: 20}
   const {values, created} = read(media('museum'), {n: 1, identified: true, place})
   expect(created).toMatchObject([
-    {_type: 'location', place: 'Test Museum', city: 'Springfield', coordinates: {lat: 10, lng: 20}},
+    {_type: 'location', place: 'Springfield', kind: 'city', country: 'Exampleland'},
+    {_type: 'location', place: 'Test Museum', coordinates: {lat: 10, lng: 20}},
   ])
-  expect(values!.location).toMatchObject({_ref: created[0]._id.replace('drafts.', '')})
+  const [city, museum] = created
+  expect(museum.within).toMatchObject({_ref: baseId(city._id), _weak: true})
+  expect(museum).not.toHaveProperty('country')
+  expect(values!.location).toMatchObject({_ref: baseId(museum._id)})
   const home: Doc = {_id: 'drafts.l1', _type: 'location', place: 'At Sam’s'}
   expect(read(home, {n: 1, identified: true, place: {...place, kind: 'home'}}).values).toEqual({kind: 'home'})
   const elsewhere = [{_id: 'other', place: 'Test Museum', city: 'Shelbyville'}]
-  expect(read(media('museum'), {n: 1, identified: true, place}, {locations: elsewhere}).created).toHaveLength(1)
+  expect(read(media('museum'), {n: 1, identified: true, place}, {locations: elsewhere}).created).toHaveLength(2)
+})
+
+describe('where a place is', () => {
+  const springfield = {_id: 'city1', place: 'Springfield', kind: 'city', country: 'Exampleland'}
+  const oldTown = {_id: 'hood1', place: 'Old Town', kind: 'neighborhood', within: 'city1'}
+  const hall: Doc = {_id: 'drafts.l1', _type: 'location', place: 'Test Hall'}
+  const at = {name: 'Test Hall', kind: 'venue', neighborhood: 'Old Town', city: 'Springfield', country: 'Exampleland'}
+  const where = (locations: object[], place: object = {}, doc = hall) => {
+    const {values, created} = read(doc, {n: 1, identified: true, place: {...at, ...place}}, {locations})
+    return {within: (values?.within as {_ref: string} | undefined)?._ref, values, created}
+  }
+
+  test('a known neighborhood or city is linked, and nothing is added', () => {
+    expect(where([springfield, oldTown])).toMatchObject({within: 'hood1', created: []})
+    expect(where([springfield], {neighborhood: null})).toMatchObject({within: 'city1', created: []})
+    expect(where([springfield, oldTown]).values).not.toHaveProperty('country')
+  })
+
+  test('a missing neighborhood and city are added, one inside the other', () => {
+    const {within, created} = where([])
+    expect(created).toMatchObject([
+      {place: 'Springfield', kind: 'city', country: 'Exampleland'},
+      {place: 'Old Town', kind: 'neighborhood', within: {_ref: baseId(created[0]._id)}},
+    ])
+    expect(within).toBe(baseId(created[1]._id))
+  })
+
+  test('the same name in another country or city is another place', () => {
+    expect(where([{...springfield, country: 'Otherland'}], {neighborhood: null}).created).toHaveLength(1)
+    const elsewhere = {...oldTown, within: 'city2'}
+    expect(where([springfield, elsewhere]).created).toMatchObject([{place: 'Old Town', within: {_ref: 'city1'}}])
+    // Without a link there is no telling which city it is in.
+    expect(where([springfield, {...oldTown, within: undefined}])).toMatchObject({within: 'city1', created: []})
+  })
+
+  test('what you chose is kept, and a city or home is never inside something', () => {
+    const chosen = {...hall, within: {_type: 'reference', _ref: 'hood1'}}
+    expect(where([springfield, oldTown], {neighborhood: null}, chosen).values).not.toHaveProperty('within')
+    expect(where([springfield], {kind: 'home'})).toMatchObject({values: {kind: 'home'}, created: []})
+    expect(where([springfield], {}, {...hall, kind: 'home'}).within).toBeUndefined()
+    expect(where([], {name: 'Springfield', kind: 'city'}, {...hall, place: 'Springfield'}).created).toEqual([])
+  })
+
+  test('a place outside any city keeps its country', () => {
+    const park = where([], {neighborhood: null, city: null, kind: 'park'})
+    expect(park.values).toMatchObject({country: 'Exampleland'})
+    expect(park.created).toEqual([])
+  })
+
+  test('a city named in the same memo is used', () => {
+    const city: Doc = {_id: 'drafts.l2', _type: 'location', place: 'Springfield'}
+    const answers = [at, {name: 'Springfield', kind: 'city', country: 'Exampleland'}]
+    const found = readDetails(
+      {items: answers.map((place, i) => ({n: i + 1, identified: true, place: {...place, neighborhood: null}}))},
+      [hall, city].map((doc) => ({doc, clues: []})),
+      known,
+      'AI',
+    )
+    expect(found.created).toEqual([])
+    expect(found.values.get(hall._id)!.within).toMatchObject({_ref: 'l2', _weak: true})
+  })
+
+  test('the AI is told which areas there are', () => {
+    expect(describeAreas([springfield, oldTown, {_id: 'x', place: 'Test Hall', kind: 'venue'}])).toBe(
+      'city: Springfield, Exampleland\nneighborhood: Old Town, Springfield',
+    )
+  })
+
+  test('filling in a published place publishes its new neighborhood and city, city first', async () => {
+    const place = {...hall, _id: 'l1', lookup: 'wanted'}
+    const studio = fakeStudio(place, () => ({items: [{n: 1, identified: true, place: {...at, lat: 1, lng: 2}}]}))
+    await fillDetails(studio.client, 'l1')
+    const others = [...studio.store.values()].filter(({_id}) => _id !== 'l1')
+    expect(others.map((doc) => doc.place)).toEqual(['Springfield', 'Old Town'])
+    expect(others.some(({_id}) => _id.startsWith('drafts.'))).toBe(false)
+    expect(studio.now().within).toEqual({_type: 'reference', _ref: others[1]._id})
+    expect(JSON.stringify(others)).not.toContain('_weak')
+    expect(studio.now().lookup).toBe('done')
+  })
 })
 
 /** A made-up Wikidata with the films given, all called Emma. */

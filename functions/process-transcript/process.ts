@@ -26,7 +26,7 @@ const EXISTING = `{
   "media": *[_type == "media"]{_id, title, "category": category._ref, runtimeMinutes},
   "categories": *[_type == "category"] | order(name asc){_id, name, sittings, madeBy},
   "people": *[_type == "person"]{_id, firstName, lastName, context, otherSpellings},
-  "locations": *[_type == "location"]{_id, place, city},
+  "locations": *[_type == "location"]{_id, place, kind, country, "within": within._ref, city},
   "creators": *[_type == "creator"]{_id, kind, firstName, lastName, name},
   "sessions": *[_type == "session"]{_id, title, date, "media": media._ref}
 }`

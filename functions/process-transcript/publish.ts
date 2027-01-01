@@ -6,6 +6,10 @@ import type {Doc} from './types'
 /** In an order where nothing comes before what it links to. Entries are missing, because you publish those. */
 const PUBLISHABLE = ['category', 'location', 'creator', 'person', 'media']
 
+/** A city comes before its neighborhoods, and those before the places in them. */
+const rank = ({_type, kind}: Doc) =>
+  PUBLISHABLE.indexOf(_type) + (_type !== 'location' || kind === 'city' ? 0 : kind === 'neighborhood' ? 0.3 : 0.6)
+
 const isComplete = (doc: Doc) => {
   if (doc._type === 'media') return !!doc.title && !!doc.category
   if (doc._type === 'category') return !!doc.name
@@ -54,7 +58,7 @@ export async function withPublished(client: SanityClient, docs: Doc[], ids: stri
   }
 
   const published = [...chosen]
-    .sort(([, a], [, b]) => PUBLISHABLE.indexOf(a._type) - PUBLISHABLE.indexOf(b._type))
+    .sort(([, a], [, b]) => rank(a) - rank(b))
     .map(([id, {_rev, _updatedAt, ...doc}]) => ({...(firm(doc) as Doc), _id: id}))
   return {
     docs: [

@@ -67,6 +67,11 @@ export interface KnownCreator {
 export interface KnownLocation {
   _id: string
   place?: string
+  kind?: string
+  country?: string
+  /** ID of the city or neighborhood it is in. */
+  within?: string
+  /** Typed by hand before places linked to their city. */
   city?: string
 }
 

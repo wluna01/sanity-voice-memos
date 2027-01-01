@@ -1,7 +1,8 @@
 import {DRAFT, baseId, collapse, link, makeId} from './documents'
 import {isObject, items, list, positive, text, type Raw} from './parse'
+import {areaLinker, cityOf, describePlace, placeKind} from './places'
 import {normalize, sameText, withoutAccents} from './text'
-import {PLACE_KINDS, type Doc, type KnownCategory, type KnownCreator, type KnownLocation} from './types'
+import type {Doc, KnownCategory, KnownCreator, KnownLocation} from './types'
 
 /** Shown on the activity or place with where each fact came from. */
 const LABELS = {
@@ -13,7 +14,7 @@ const LABELS = {
   typicalMinutes: 'typical minutes',
   location: 'location',
   kind: 'kind of place',
-  city: 'city',
+  within: 'located in',
   country: 'country',
   coordinates: 'coordinates',
   cover: 'cover',
@@ -50,11 +51,18 @@ export function categoryOf(doc: Doc, categories: KnownCategory[]) {
   return collapse(categories).find((category) => category._id === ref)
 }
 
+/** Only a city has its own country. Everything in a city gets it from there. */
+const whereField = (doc: Doc) =>
+  doc.kind === 'city' || (isEmpty(doc.within) && !isEmpty(doc.country)) ? 'country' : 'within'
+
+const openPlaceFields = (doc: Doc) =>
+  (['kind', whereField(doc), 'coordinates'] as const).filter((field) => isEmpty(doc[field]))
+
 /** The questions worth asking about a document, following the same rules the form uses to show fields. */
 export function wanted(doc: Doc, categories: KnownCategory[]): string[] {
   if (doc._type === 'location') {
     if (doc.kind === 'home') return []
-    return ['kind', 'country', 'coordinates'].some((field) => isEmpty(doc[field])) ? ['place'] : []
+    return openPlaceFields(doc).length ? ['place'] : []
   }
   const category = categoryOf(doc, categories)
   if (!category) return []
@@ -69,17 +77,20 @@ export function wanted(doc: Doc, categories: KnownCategory[]): string[] {
 }
 
 /** The list of items given to the AI. */
-export function describeItems(targets: Target[], categories: KnownCategory[]): string {
+export function describeItems(targets: Target[], categories: KnownCategory[], locations: KnownLocation[] = []): string {
+  const places = collapse(locations)
   return targets
     .map(({doc, clues}, index) => {
       const category = categoryOf(doc, categories)
+      const known = places.find(({_id}) => _id === baseId(doc._id))
+      const where = known ? describePlace({...known, place: undefined}, places) : doc.city
       return JSON.stringify({
         n: index + 1,
         name: doc.title ?? doc.place,
         category: category?.name ?? 'Place',
         ...(category?.madeBy && {role: category.madeBy}),
         ...(doc.year ? {year: doc.year} : {}),
-        ...(doc.city ? {city: doc.city} : {}),
+        ...(where ? {where} : {}),
         ...(doc.country ? {country: doc.country} : {}),
         ...(clues.length && {clues}),
         wanted: wanted(doc, categories),
@@ -106,20 +117,20 @@ function releaseDate(raw: unknown, doc: Doc) {
 
 function placeDetails(raw: unknown) {
   if (!isObject(raw)) return null
-  const kind = PLACE_KINDS.find((known) => known === raw.kind)
+  const kind = placeKind(raw.kind)
   const lat = within(raw.lat, -90, 90)
   const lng = within(raw.lng, -180, 180)
   const city = kind === 'city' ? null : text(raw.city)
-  const country = text(raw.country)
+  const country = city ? null : text(raw.country)
   return {
     name: text(raw.name),
+    city,
     // Nothing that says where someone lives.
     fields:
       kind === 'home'
         ? {kind}
         : {
             ...(kind && {kind}),
-            ...(city && {city}),
             ...(country && {country}),
             ...(lat !== null && lng !== null && (lat || lng) && {coordinates: {_type: 'geopoint', lat, lng}}),
           },
@@ -156,19 +167,40 @@ export function readDetails(answer: unknown, targets: Target[], known: Known, so
     return link('creator', id, false)
   }
 
+  // A city named in the same memo has no kind yet, but the answer may hold it.
+  const areas = new Map(locations.map((location) => [location._id, location]))
+  for (const raw of items(answer, 'items')) {
+    const doc = targets[Number(raw.n) - 1]?.doc
+    if (doc?._type !== 'location' || raw.identified !== true || !isObject(raw.place)) continue
+    const _id = baseId(doc._id)
+    const known = areas.get(_id) ?? {_id, place: String(doc.place), published: false}
+    areas.set(_id, {...known, kind: known.kind ?? placeKind(raw.place.kind)})
+  }
+  const areaFor = areaLinker(
+    [...areas.values()],
+    (doc) => {
+      if (!created.has(doc._id)) created.set(doc._id, doc)
+    },
+    source,
+  )
+
   const linkPlace = (doc: Doc, raw: unknown) => {
     const place = placeDetails(raw)
     if (!place || place.fields.kind === 'home') return undefined
-    const {fields} = place
+    const {city} = place
     const name = place.name ?? String(doc.title)
-    const city = 'city' in fields ? fields.city : undefined
     const sameName = locations.filter((location) => sameText(location.place, name))
     // The same name in another city is another place.
-    const match = sameName.find((location) => !location.city || !city || sameText(location.city, city))
+    const match = sameName.find((location) => {
+      const known = cityOf(location, locations)
+      return !known || !city || sameText(known, city)
+    })
     if (match) return link('location', match._id, match.published)
     const id = makeId('location', normalize(name), ...(sameName.length ? [normalize(city!)] : []))
     const alsoNew = targets.some((target) => baseId(target.doc._id) === id)
     if (!alsoNew && !created.has(id)) {
+      const within = areaFor(raw as Raw, {name, kind: place.fields.kind})
+      const fields = {...place.fields, ...(within && {within})}
       const filledIn = labelsFor(fields, source)
       created.set(id, {
         _id: DRAFT + id,
@@ -189,7 +221,14 @@ export function readDetails(answer: unknown, targets: Target[], known: Known, so
     const role = categoryOf(doc, known.categories)?.madeBy
     let found: Values
     if (doc._type === 'location') {
-      found = placeDetails(raw.place)?.fields ?? {}
+      const fields = placeDetails(raw.place)?.fields ?? {}
+      // What you chose counts for more than what the AI makes of it.
+      const kind = placeKind(doc.kind) ?? fields.kind
+      const within =
+        kind !== 'home' && isEmpty(doc.within) && isObject(raw.place)
+          ? areaFor(raw.place, {name: String(doc.place), kind})
+          : undefined
+      found = {...fields, ...(within && {within})}
     } else {
       const credits = list(raw.credits)
         .filter(isObject)
@@ -242,7 +281,7 @@ export function stillOpen(doc: Doc, categories: KnownCategory[]): string[] {
   if (doc._type === 'location') {
     return doc.kind === 'home'
       ? []
-      : (['kind', 'country', 'coordinates'] as const).filter((field) => isEmpty(doc[field])).map((field) => LABELS[field])
+      : openPlaceFields(doc).map((field) => LABELS[field])
   }
   const fields: Record<string, Field> = {
     released: 'year',
